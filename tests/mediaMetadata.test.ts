@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Track } from 'mediainfo.js';
-import { getAudioCodecSupport, normalizeMediaMetadata } from '../src/services/mediaMetadata';
+import { getAudioCodecSupport, getAudioPlaybackDiagnostic, normalizeMediaMetadata } from '../src/services/mediaMetadata';
 
 describe('media metadata', () => {
   it('uses parsed container, codec, language, channel, sample-rate, and default-track metadata', () => {
@@ -59,5 +59,25 @@ describe('media metadata', () => {
     expect(probed).toHaveLength(9);
     expect(probed).toContain('audio/mp4; codecs="ec-3"');
     expect(probed).toContain('audio/mp4; codecs="ac-3"');
+  });
+
+  it('does not suggest switching tracks when local tracks are inspection-only', () => {
+    const message = getAudioPlaybackDiagnostic([
+      { codec: 'E-AC-3', support: 'unsupported' },
+      { codec: 'E-AC-3', support: 'unsupported' },
+    ], 0);
+    const singleTrackMessage = getAudioPlaybackDiagnostic([
+      { codec: 'E-AC-3', support: 'unsupported' },
+    ], 0);
+
+    expect(message).toContain('does not report support for E-AC-3 audio');
+    expect(message).toContain('cannot switch audio tracks in local files');
+    expect(message).toContain('Convert the audio to AAC in an MP4 file');
+    expect(message).not.toContain('Choose another selectable track');
+    expect(singleTrackMessage).not.toContain('Choose another selectable track');
+  });
+
+  it('reports absent audio without inventing a codec or recovery action', () => {
+    expect(getAudioPlaybackDiagnostic([], 0)).toBe('No audio stream was detected in this video.');
   });
 });

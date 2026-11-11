@@ -74,6 +74,7 @@ export function AudioTrackSelector({ tracks, onSelect, metadataStatus, metadataE
 }) {
   return <Section title="Audio tracks">
     <p className="text-xs text-slate-400">{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'} detected{tracks.some((track) => track.selectable) ? ` · ${tracks.filter((track) => track.selectable).length} selectable` : ''}</p>
+    {tracks.length > 1 && !tracks.some((track) => track.selectable) && <p role="status" className="rounded-xl bg-white/5 p-3 text-xs leading-5 text-slate-300">This browser can read the track details but cannot switch local-file audio tracks. It can use the file’s default track if one is marked.</p>}
     {tracks.length ? tracks.map((track) => <button key={track.id} disabled={!track.selectable} onClick={() => onSelect(track.id)} aria-pressed={track.enabled} className="flex w-full items-center gap-3 rounded-xl p-3 text-left transition hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-70">
       <FileAudio className="h-5 w-5 shrink-0 text-sky-300" />
       <span className="min-w-0 flex-1">
@@ -199,7 +200,10 @@ export function VideoInformation({ video, duration, metadata, audioTracks, metad
     ['Resolution', metadata?.resolution || (video.width && video.height ? `${video.width} × ${video.height}` : 'Unavailable')],
     ['Frame rate', metadata?.frameRate || 'Unavailable'],
     ['Audio tracks', audioDetails.length ? String(audioDetails.length) : metadataStatus === 'loading' ? 'Inspecting…' : metadata ? '0' : 'Not detected'],
-    ['Selected audio', audioDetails.find((track) => track.enabled)?.label || 'Selection unavailable'],
+    ['Selected audio', audioDetails.find((track) => track.enabled)?.label
+      || (audioDetails.some((track) => track.isDefault) && !audioDetails.some((track) => track.selectable)
+        ? `${audioDetails.find((track) => track.isDefault)?.label} (file default; selection unavailable)`
+        : 'Selection unavailable')],
     ['File size', video.file?.size ? `${(video.file.size / 1024 / 1024).toFixed(1)} MB` : video.fileSize ? `${(video.fileSize / 1024 / 1024).toFixed(1)} MB` : 'Unavailable for remote streams'],
     ['Source', video.url.startsWith('blob:') ? 'Selected local file (private to this tab)' : video.url.startsWith('http') ? new URL(video.url).host : 'Unavailable'],
   ];
@@ -210,9 +214,11 @@ export function VideoInformation({ video, duration, metadata, audioTracks, metad
     : metadata && metadata.audioTracks.length === 0 && audioTracks.length === 0
       ? 'No audio stream is present in this file.'
       : unsupported
-        ? `The browser does not report support for ${unsupported.codec}. Try another selectable track or convert to AAC/MP3 in a compatible container.`
+        ? `The browser does not report support for ${unsupported.codec}; playback may be silent. ${audioDetails.some((track) => track.selectable)
+          ? 'Choose a different selectable track only if the browser reports it as supported.'
+          : 'This browser cannot switch tracks in local files. Convert the audio to AAC in an MP4 file, or use a media player with support for this codec.'}`
         : metadata && metadata.audioTracks.length > 1 && !audioDetails.some((track) => track.selectable)
-          ? 'Multiple audio streams are present, but this browser cannot switch tracks in a local file.'
+          ? 'Multiple audio streams are present, but this browser cannot switch tracks in local files. The browser can use the file default track if one is marked.'
         : selected?.codec
           ? 'Audio track metadata is available. Codec support is browser-dependent; verify playback on this device.'
           : metadataStatus === 'loading'

@@ -75,6 +75,33 @@ export function getAudioCodecSupport(codec: string, canPlayType: (mimeType: stri
   return canPlayType(candidate.mimeType) ? 'supported' : 'unsupported';
 }
 
+export function getAudioPlaybackDiagnostic(
+  tracks: Array<Pick<ParsedAudioTrack, 'codec' | 'support'>>,
+  selectableTrackCount: number,
+): string {
+  if (!tracks.length) return 'No audio stream was detected in this video.';
+
+  const unsupportedCodecs = [...new Set(tracks
+    .filter((track) => track.support === 'unsupported' && track.codec)
+    .map((track) => track.codec))];
+  const unsupportedMessage = unsupportedCodecs.length
+    ? `The browser does not report support for ${unsupportedCodecs.join(', ')} audio; playback may be silent.`
+    : '';
+  const cannotSwitchTracks = tracks.length > 1 && selectableTrackCount === 0;
+  const switchingMessage = cannotSwitchTracks
+    ? 'This browser cannot switch audio tracks in local files.'
+    : '';
+  const recoveryMessage = unsupportedCodecs.length && selectableTrackCount === 0
+    ? 'Convert the audio to AAC in an MP4 file, or use a media player with support for this codec.'
+    : unsupportedCodecs.length
+      ? 'Choose another selectable track only if the browser reports it as supported.'
+      : switchingMessage
+        ? 'The browser can use the file default track if one is marked.'
+        : '';
+
+  return [unsupportedMessage, switchingMessage, recoveryMessage].filter(Boolean).join(' ');
+}
+
 export async function inspectMediaFile(file: File): Promise<ParsedMediaMetadata> {
   const [{ default: mediaInfoFactory }, { default: wasmUrl }] = await Promise.all([
     import('mediainfo.js'),

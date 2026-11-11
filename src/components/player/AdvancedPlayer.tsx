@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import MoreOptionsMenu, { AspectRatioChoice, AudioTrack, PanelName, PlayerVideo } from './MoreOptionsMenu';
 import { getPlayerPreference, SavedPlaylist, setPlayerPreference } from '../../services/playerLibrary';
-import { getAudioCodecSupport, inspectMediaFile } from '../../services/mediaMetadata';
+import { getAudioCodecSupport, getAudioPlaybackDiagnostic, inspectMediaFile } from '../../services/mediaMetadata';
 import type { ParsedAudioTrack, ParsedMediaMetadata } from '../../services/mediaMetadata';
 
 type Props = {
@@ -302,14 +302,7 @@ const AdvancedPlayer = ({ video, queue = [], library = queue, onBack, onChangeVi
       setMetadataStatus('ready');
       const availableTracks = resolveAudioTracks(videoRef.current, hlsRef.current, result);
       setAudioTracks(availableTracks);
-      const unsupported = result.audioTracks.filter((track) => track.support === 'unsupported');
-      setAudioDiagnostic(result.audioTracks.length === 0 && availableTracks.length === 0
-        ? 'No audio stream was detected in this video.'
-        : unsupported.length
-          ? `The browser does not report support for ${unsupported.map((track) => track.codec).join(', ')} audio. The video may play without sound.`
-          : result.audioTracks.length > 1 && !availableTracks.some((track) => track.selectable)
-            ? `${result.audioTracks.length} audio tracks were found, but this browser cannot switch embedded tracks in this local file.`
-            : '');
+      setAudioDiagnostic(getAudioPlaybackDiagnostic(result.audioTracks, availableTracks.filter((track) => track.selectable).length));
     } catch (error) {
       if (!isMounted.current || currentVideoId.current !== requestedVideoId) return;
       console.error('Could not inspect local media metadata.', error);
