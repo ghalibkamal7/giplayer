@@ -131,13 +131,16 @@ export default function PrivacyVault({ videos, requestedVideos, onHideMedia, onU
   };
 
   const lockVideo = async (video: VideoFile) => {
-    if (!key) return;
+    if (!key || !video.file) return;
     setBusy(true);
     setError('');
     try {
-      const mediaIdentity = getVaultMediaIdentity(video.sourceId, video.relativePath, video.file);
-      await saveVaultMedia(key, video.file, mediaIdentity, video.relativePath, video.sourceId, video.thumbnail);
-      await onHideMedia([video.id]);
+      const relPath = video.relativePath ?? video.name;
+      const srcId = video.sourceId ?? 'local';
+      const vidId = video.id ?? video.url;
+      const mediaIdentity = getVaultMediaIdentity(srcId, relPath, video.file);
+      await saveVaultMedia(key, video.file, mediaIdentity, relPath, srcId, video.thumbnail);
+      await onHideMedia([vidId]);
       setItems(await listVaultMedia(key));
       setStatus(`Encrypted ${video.name} and hid it from the public library.`);
     } catch (reason) {
@@ -155,18 +158,21 @@ export default function PrivacyVault({ videos, requestedVideos, onHideMedia, onU
     const completedVideos: VideoFile[] = [];
     try {
       for (const video of requestedVideos) {
-        const mediaIdentity = getVaultMediaIdentity(video.sourceId, video.relativePath, video.file);
-        await saveVaultMedia(key, video.file, mediaIdentity, video.relativePath, video.sourceId, video.thumbnail);
+        if (!video.file) continue;
+        const relPath = video.relativePath ?? video.name;
+        const srcId = video.sourceId ?? 'local';
+        const mediaIdentity = getVaultMediaIdentity(srcId, relPath, video.file);
+        await saveVaultMedia(key, video.file, mediaIdentity, relPath, srcId, video.thumbnail);
         completedVideos.push(video);
       }
-      await onHideMedia(completedVideos.map((video) => video.id));
+      await onHideMedia(completedVideos.map((video) => video.id ?? video.url));
       setItems(await listVaultMedia(key));
       setStatus(`Encrypted ${completedVideos.length} selected video${completedVideos.length === 1 ? '' : 's'} and hid them from the public library.`);
       onVaultRequestComplete();
     } catch (reason) {
       console.error('Could not encrypt every selected video.', reason);
       if (completedVideos.length) {
-        await onHideMedia(completedVideos.map((video) => video.id));
+        await onHideMedia(completedVideos.map((video) => video.id ?? video.url));
         onVaultRequestComplete();
       }
       setError(`Encrypted ${completedVideos.length} of ${requestedVideos.length} files before the operation stopped. ${reason instanceof Error ? reason.message : 'Check available device storage.'}`);
@@ -247,7 +253,7 @@ export default function PrivacyVault({ videos, requestedVideos, onHideMedia, onU
       <form onSubmit={(event) => { event.preventDefault(); void changeVaultPin(key, newPin).then(() => { setNewPin(''); setStatus('PIN changed.'); }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Could not change PIN.')); }} className="mt-4 flex gap-2"><input aria-label="New PIN" placeholder="Change PIN (4–6 digits)" inputMode="numeric" pattern="[0-9]{4,6}" minLength={4} maxLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value)} className="min-w-0 flex-1 rounded-xl bg-white/5 px-3 py-2 text-sm" /><button className="rounded-xl bg-white/10 px-3 text-sm">Change PIN</button></form>
       <button onClick={() => void rotateRecoveryCode(key).then((code) => { setRecoveryCode(code); setShowRecovery(true); setStatus('A new recovery code was generated. The previous code is no longer valid.'); }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Could not rotate recovery code.'))} className="mt-2 text-sm text-sky-300">Generate a new recovery code</button>
       {requestedVideos.length > 0 && <div className="mt-5 rounded-2xl border border-sky-400/15 bg-sky-400/5 p-4"><p className="font-semibold">Lock selected folder · {requestedVideos.length} videos</p><p className="mt-1 text-xs text-slate-400">Encrypt each selected video into the vault. The source files remain untouched.</p><button disabled={busy} onClick={() => void lockRequested()} className="mt-3 rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">{busy ? 'Encrypting…' : 'Encrypt folder videos'}</button></div>}
-      {videos.length > 0 && <div className="mt-6"><h3 className="mb-2 text-sm font-semibold text-slate-300">Lock a video</h3><div className="max-h-64 space-y-2 overflow-auto">{videos.map((video) => <div key={video.id} className="flex items-center gap-3 rounded-xl bg-black/15 p-3"><Video className="h-4 w-4 text-slate-400" /><span className="min-w-0 flex-1 truncate text-sm">{video.name}</span><button disabled={busy} onClick={() => void lockVideo(video)} className="rounded-lg bg-sky-400/10 px-3 py-1.5 text-xs text-sky-200 disabled:opacity-50">Encrypt & hide</button></div>)}</div></div>}
+      {videos.length > 0 && <div className="mt-6"><h3 className="mb-2 text-sm font-semibold text-slate-300">Lock a video</h3><div className="max-h-64 space-y-2 overflow-auto">{videos.map((video) => <div key={video.id ?? video.url} className="flex items-center gap-3 rounded-xl bg-black/15 p-3"><Video className="h-4 w-4 text-slate-400" /><span className="min-w-0 flex-1 truncate text-sm">{video.name}</span><button disabled={busy} onClick={() => void lockVideo(video)} className="rounded-lg bg-sky-400/10 px-3 py-1.5 text-xs text-sky-200 disabled:opacity-50">Encrypt & hide</button></div>)}</div></div>}
       <div className="mt-6 space-y-2">
         <h3 className="text-sm font-semibold text-slate-300">Private media</h3>
         {items.length ? <div className="grid gap-2 sm:grid-cols-2">{items.map((item) => <article key={item.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-white/[.06] bg-[#141a1e] p-2.5">

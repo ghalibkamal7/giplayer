@@ -21,11 +21,14 @@ import {
 } from '../../services/nativeMediaScanner';
 
 export type VideoFile = {
+  id?: string;
   file?: File;
   url: string;
   name: string;
   thumbnail?: string;
   lastModified?: number;
+  sourceId?: string;
+  relativePath?: string;
 };
 
 type Folder = {
