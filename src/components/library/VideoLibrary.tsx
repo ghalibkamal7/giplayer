@@ -12,6 +12,7 @@ import {
   Video,
   RefreshCw,
   HardDrive,
+  Download,
 } from 'lucide-react';
 import {
   isNativeAndroid,
@@ -368,6 +369,17 @@ export const VideoLibrary: React.FC<{
           >
             <Video className="w-4 h-4" />
           </button>
+          {!isNativeAndroid() && (
+            <a
+              href="/GIPlayer.apk"
+              download="GIPlayer.apk"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white transition"
+              title="Download Android APK"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>APK</span>
+            </a>
+          )}
         </div>
       </div>
 
