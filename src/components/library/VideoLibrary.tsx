@@ -94,6 +94,14 @@ export const VideoLibrary: React.FC<{
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [nativePermissionMissing, setNativePermissionMissing] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
+  const [lastPlayed, setLastPlayed] = useState<VideoFile | null>(() => {
+    try {
+      const raw = localStorage.getItem('giplayer-last-played');
+      return raw ? (JSON.parse(raw) as VideoFile) : null;
+    } catch {
+      return null;
+    }
+  });
 
   const loadNativeFolders = useCallback(async () => {
     if (!isNativeAndroid()) return;
@@ -267,6 +275,44 @@ export const VideoLibrary: React.FC<{
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  const resumeLastPlayed = () => {
+    if (!lastPlayed) return;
+    // Try to find matching video & its folder queue in currently loaded folders
+    for (const folder of folders) {
+      const match = folder.videos.find((v) => v.name === lastPlayed.name);
+      if (match && match.url) {
+        onSelect(match, folder.videos);
+        return;
+      }
+    }
+    if (lastPlayed.url) {
+      onSelect(lastPlayed);
+      return;
+    }
+    // Fallback: play first available video if any
+    for (const folder of folders) {
+      const first = folder.videos.find((v) => v.url);
+      if (first) {
+        onSelect(first, folder.videos);
+        return;
+      }
+    }
+    setInfoBanner('Select your folder again to resume playback in the browser.');
+  };
+
+  const savedLastTime = (() => {
+    if (!lastPlayed) return 0;
+    const raw = localStorage.getItem(`giplayer-pos-${lastPlayed.name}`);
+    const parsed = raw ? parseFloat(raw) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  })();
+
+  const formatTimeShort = (sec: number) => {
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = Math.floor(sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
   const renderVideoItem = (video: VideoFile, folderVideos: VideoFile[]) => {
     const disabled = !video.url;
     return (
@@ -277,11 +323,12 @@ export const VideoLibrary: React.FC<{
             setInfoBanner('Browser security requires re-selecting your folder after reload.');
             return;
           }
+          setLastPlayed(video);
           onSelect(video, folderVideos);
         }}
-        className={`flex ${
+        className={`flex min-w-0 w-full overflow-hidden ${
           gridView ? 'flex-col items-start' : 'flex-row items-center gap-3'
-        } bg-gray-800/80 hover:bg-gray-700/80 border border-gray-800 p-2.5 rounded-xl transition text-left w-full`}
+        } bg-gray-800/80 hover:bg-gray-700/80 border border-gray-800 p-2.5 rounded-xl transition text-left`}
       >
         {video.thumbnail ? (
           <img
@@ -302,8 +349,8 @@ export const VideoLibrary: React.FC<{
             <Play className="w-6 h-6 text-blue-400" />
           </div>
         )}
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-gray-100" title={video.name}>
+        <div className="min-w-0 w-full flex-1">
+          <p className="truncate w-full text-sm font-medium text-gray-100" title={video.name}>
             {video.name}
           </p>
           {video.lastModified && Date.now() - video.lastModified < 24 * 60 * 60 * 1000 && (
@@ -317,7 +364,7 @@ export const VideoLibrary: React.FC<{
   };
 
   return (
-    <div className="min-h-screen bg-[#12141a] text-white p-4 pb-24">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#12141a] text-white p-4 pb-24">
       {/* Header quick-access */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
@@ -471,14 +518,39 @@ export const VideoLibrary: React.FC<{
         </button>
       </div>
 
+      {/* Continue / Recently Played on Home Screen */}
+      {!selectedFolder && lastPlayed && (
+        <button
+          onClick={resumeLastPlayed}
+          className="w-full mb-4 flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-blue-600/20 to-gray-800/80 border border-blue-500/30 hover:border-blue-400 transition text-left overflow-hidden"
+        >
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
+              <Play className="w-4 h-4 fill-white text-white ml-0.5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] uppercase tracking-wider text-blue-400 font-semibold">
+                Recently Played
+              </p>
+              <p className="text-sm font-medium text-white truncate">{lastPlayed.name}</p>
+            </div>
+          </div>
+          {savedLastTime > 0 && (
+            <span className="text-xs font-mono text-blue-300 shrink-0">
+              {formatTimeShort(savedLastTime)}
+            </span>
+          )}
+        </button>
+      )}
+
       {/* Folder or Video List */}
       {selectedFolder ? (
-        <div>
-          <h2 className="text-lg font-semibold mb-3 flex items-center gap-2">
-            <FolderOpen className="w-5 h-5 text-blue-400" />
-            {selectedFolder.name} ({selectedFolder.videos.length})
+        <div className="w-full min-w-0">
+          <h2 className="text-lg font-semibold mb-3 flex items-center gap-2 min-w-0">
+            <FolderOpen className="w-5 h-5 text-blue-400 shrink-0" />
+            <span className="truncate">{selectedFolder.name} ({selectedFolder.videos.length})</span>
           </h2>
-          <div className={gridView ? 'grid grid-cols-2 md:grid-cols-4 gap-3' : 'space-y-2'}>
+          <div className={gridView ? 'grid grid-cols-2 md:grid-cols-4 gap-3 w-full' : 'space-y-2 w-full'}>
             {sortVideos(selectedFolder.videos).map((v) =>
               renderVideoItem(v, sortVideos(selectedFolder.videos))
             )}
@@ -486,7 +558,7 @@ export const VideoLibrary: React.FC<{
           {selectedFolder.videos.length > 0 && (
             <button
               onClick={() => onSelect(selectedFolder.videos[0], selectedFolder.videos)}
-              className="fixed bottom-5 right-5 bg-blue-600 hover:bg-blue-500 text-white rounded-full p-4 shadow-xl transition"
+              className="fixed bottom-5 right-5 z-30 bg-blue-600 hover:bg-blue-500 text-white rounded-full p-4 shadow-xl transition"
               title="Play All"
             >
               <Play className="w-6 h-6 fill-white" />
@@ -500,18 +572,18 @@ export const VideoLibrary: React.FC<{
             : 'Tap "Select Folder" above to load your local video folders.'}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 w-full min-w-0">
           {filteredFolders.map((folder) => (
             <button
               key={folder.name}
               onClick={() => handleFolderClick(folder)}
-              className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-[#1a1d24] hover:bg-gray-800 border border-gray-800 transition text-left"
+              className="w-full min-w-0 overflow-hidden flex items-center justify-between p-3.5 rounded-2xl bg-[#1a1d24] hover:bg-gray-800 border border-gray-800 transition text-left"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 <div className="w-11 h-11 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center shrink-0">
                   <FolderOpen className="w-5 h-5 text-blue-400" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="font-medium text-sm truncate">{folder.name}</p>
                   <p className="text-xs text-gray-400">{folder.videos.length} videos</p>
                 </div>
@@ -519,13 +591,25 @@ export const VideoLibrary: React.FC<{
               {folder.videos.some(
                 (v) => v.lastModified && Date.now() - v.lastModified < 24 * 60 * 60 * 1000
               ) && (
-                <span className="px-2 py-0.5 text-[10px] font-semibold bg-blue-600/30 text-blue-300 rounded-full">
+                <span className="px-2 py-0.5 text-[10px] font-semibold bg-blue-600/30 text-blue-300 rounded-full shrink-0">
                   NEW
                 </span>
               )}
             </button>
           ))}
         </div>
+      )}
+
+      {/* Floating Resume / Play Button on Home Screen */}
+      {!selectedFolder && (lastPlayed || folders.length > 0) && (
+        <button
+          onClick={resumeLastPlayed}
+          className="fixed bottom-5 right-5 z-30 bg-blue-600 hover:bg-blue-500 text-white rounded-full p-4 shadow-xl transition"
+          title="Resume Recent Video"
+          aria-label="Resume Recent Video"
+        >
+          <Play className="w-6 h-6 fill-white" />
+        </button>
       )}
     </div>
   );

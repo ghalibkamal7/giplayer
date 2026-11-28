@@ -8,6 +8,18 @@ export default function App() {
   const [playlistQueue, setPlaylistQueue] = useState<VideoFile[]>([]);
 
   const handleSelect = (video: VideoFile, folderVideos?: VideoFile[]) => {
+    try {
+      localStorage.setItem(
+        'giplayer-last-played',
+        JSON.stringify({
+          name: video.name,
+          url: video.url.startsWith('blob:') ? '' : video.url,
+          lastModified: video.lastModified,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
     setSelectedVideo(video);
     if (folderVideos && folderVideos.length > 0) {
       setPlaylistQueue(folderVideos);

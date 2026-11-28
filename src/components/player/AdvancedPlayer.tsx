@@ -26,7 +26,12 @@ export type AdvancedPlayerProps = {
   onNext?: () => void;
 };
 
-const ASPECT_MODES = ['contain', 'cover', 'fill', 'none'] as const;
+const ASPECT_MODES = [
+  { fit: 'contain' as const, label: 'Fit' },
+  { fit: 'cover' as const, label: 'Fill (Crop)' },
+  { fit: 'fill' as const, label: 'Stretch' },
+  { fit: 'none' as const, label: 'Original' },
+];
 
 const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   video,
@@ -90,33 +95,37 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     return () => window.removeEventListener('giplayer-setting-changed', syncSettings);
   }, []);
 
-  // Load persisted playback position
-  useEffect(() => {
+  // Save playback position helper
+  const saveCurrentPosition = useCallback(() => {
     const el = videoRef.current;
-    if (!el) return;
-    const saved = localStorage.getItem(`giplayer-pos-${video.name}`);
-    if (saved) {
-      const parsed = parseFloat(saved);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        el.currentTime = parsed;
-      }
+    if (el && el.currentTime > 0) {
+      localStorage.setItem(`giplayer-pos-${video.name}`, el.currentTime.toString());
     }
+  }, [video.name]);
+
+  // Reset state on video change
+  useEffect(() => {
     setCurrentTime(0);
     setDuration(0);
   }, [video.url, video.name]);
 
-  // Save playback position periodically
+  // Save playback position periodically and on background/hide/unload
   useEffect(() => {
-    const id = window.setInterval(() => {
-      if (videoRef.current && videoRef.current.currentTime > 0) {
-        localStorage.setItem(
-          `giplayer-pos-${video.name}`,
-          videoRef.current.currentTime.toString()
-        );
-      }
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [video.name]);
+    const id = window.setInterval(saveCurrentPosition, 2000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') saveCurrentPosition();
+    };
+    window.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', saveCurrentPosition);
+    window.addEventListener('beforeunload', saveCurrentPosition);
+    return () => {
+      saveCurrentPosition();
+      window.clearInterval(id);
+      window.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', saveCurrentPosition);
+      window.removeEventListener('beforeunload', saveCurrentPosition);
+    };
+  }, [saveCurrentPosition]);
 
   const scheduleHide = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
@@ -147,9 +156,18 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   };
 
   const onLoadedMetadata = () => {
-    if (videoRef.current) {
-      setDuration(videoRef.current.duration || 0);
-      setIsBuffering(false);
+    const el = videoRef.current;
+    if (!el) return;
+    const dur = el.duration || 0;
+    setDuration(dur);
+    setIsBuffering(false);
+    const saved = localStorage.getItem(`giplayer-pos-${video.name}`);
+    if (saved) {
+      const parsed = parseFloat(saved);
+      if (Number.isFinite(parsed) && parsed > 0 && (dur === 0 || parsed < dur - 1)) {
+        el.currentTime = parsed;
+        setCurrentTime(parsed);
+      }
     }
   };
 
@@ -362,7 +380,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 bg-black text-white flex flex-col select-none overflow-hidden"
+      className="fixed inset-0 w-screen h-[100dvh] bg-black text-white flex items-center justify-center select-none overflow-hidden"
       onMouseMove={scheduleHide}
       onDoubleClick={onDoubleClick}
       onTouchStart={handleTouchStart}
@@ -440,11 +458,11 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         autoPlay
         controls={false}
         style={{
-          objectFit: ASPECT_MODES[aspectIdx],
+          objectFit: ASPECT_MODES[aspectIdx].fit,
           filter: `brightness(${brightness})`,
           opacity: videoDisplay ? 1 : 0,
         }}
-        className="w-full h-full flex-1 transition-opacity duration-200"
+        className="w-full h-full min-w-0 min-h-0 transition-opacity duration-200"
         onTimeUpdate={onTimeUpdate}
         onLoadedMetadata={onLoadedMetadata}
         onWaiting={() => setIsBuffering(true)}
@@ -452,7 +470,10 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
           setIsBuffering(false);
           setIsPlaying(true);
         }}
-        onPause={() => setIsPlaying(false)}
+        onPause={() => {
+          setIsPlaying(false);
+          saveCurrentPosition();
+        }}
         onCanPlay={() => setIsBuffering(false)}
       />
 
@@ -556,7 +577,12 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
 
             <div className="flex items-center gap-2">
               <button
-                onClick={() => setAspectIdx((prev) => (prev + 1) % ASPECT_MODES.length)}
+                onClick={() => {
+                  const nextIdx = (aspectIdx + 1) % ASPECT_MODES.length;
+                  setAspectIdx(nextIdx);
+                  setGestureHud({ type: 'seek', value: ASPECT_MODES[nextIdx].label });
+                  window.setTimeout(() => setGestureHud(null), 800);
+                }}
                 className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
                 title="Aspect Ratio"
               >
