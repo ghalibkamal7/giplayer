@@ -462,7 +462,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
           filter: `brightness(${brightness})`,
           opacity: videoDisplay ? 1 : 0,
         }}
-        className="w-full h-full min-w-0 min-h-0 transition-opacity duration-200"
+        className="absolute inset-0 w-full h-full min-w-0 min-h-0 transition-opacity duration-200"
         onTimeUpdate={onTimeUpdate}
         onLoadedMetadata={onLoadedMetadata}
         onWaiting={() => setIsBuffering(true)}

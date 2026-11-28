@@ -364,7 +364,7 @@ export const VideoLibrary: React.FC<{
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#12141a] text-white p-4 pb-24">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden box-border bg-[#12141a] text-white p-4 pb-24">
       {/* Header quick-access */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
@@ -550,7 +550,7 @@ export const VideoLibrary: React.FC<{
             <FolderOpen className="w-5 h-5 text-blue-400 shrink-0" />
             <span className="truncate">{selectedFolder.name} ({selectedFolder.videos.length})</span>
           </h2>
-          <div className={gridView ? 'grid grid-cols-2 md:grid-cols-4 gap-3 w-full' : 'space-y-2 w-full'}>
+          <div className={gridView ? 'grid grid-cols-2 md:grid-cols-4 gap-3 w-full max-w-full overflow-hidden' : 'space-y-2 w-full max-w-full overflow-hidden'}>
             {sortVideos(selectedFolder.videos).map((v) =>
               renderVideoItem(v, sortVideos(selectedFolder.videos))
             )}
