@@ -264,6 +264,8 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   // Touch gestures: vertical swipe left = brightness, vertical swipe right = volume, double-tap seek, long-press 2x
   const handleTouchStart = (e: React.TouchEvent) => {
     if (locked || e.touches.length !== 1) return;
+    // Don't start gesture tracking if touching a control element
+    if (isTouchOnControl(e.target)) return;
     const touch = e.touches[0];
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -316,6 +318,18 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     }
   };
 
+  // Check if a touch target is inside a control area (buttons, inputs, selects)
+  const isTouchOnControl = (target: EventTarget | null): boolean => {
+    if (!target || !(target instanceof HTMLElement)) return false;
+    // Check if the target itself or any ancestor is a button, input, select, or has the data-controls attribute
+    return !!(
+      target.closest('button') ||
+      target.closest('input') ||
+      target.closest('select') ||
+      target.closest('[data-controls]')
+    );
+  };
+
   const handleTouchEnd = (e: React.TouchEvent) => {
     if (longPressTimerRef.current) {
       window.clearTimeout(longPressTimerRef.current);
@@ -327,8 +341,15 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     }
     setGestureHud(null);
 
+    // If the touch landed on a control element (button, input, select), don't toggle controls
+    if (isTouchOnControl(e.target)) {
+      touchStartRef.current = null;
+      return;
+    }
+
     if (locked) {
       setShowControls(true);
+      touchStartRef.current = null;
       return;
     }
 
@@ -389,7 +410,13 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     >
       {/* Top Bar */}
       {showControls && !locked && (
-        <div className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-3 py-2.5 bg-gradient-to-b from-black/85 to-transparent">
+        <div
+          data-controls="top"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-3 py-2.5 bg-gradient-to-b from-black/85 to-transparent"
+        >
           <button
             onClick={handleBackClick}
             className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
@@ -511,6 +538,8 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       {locked && showControls && (
         <button
           onClick={() => setLocked(false)}
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
           className="absolute bottom-6 left-6 z-30 p-3 rounded-full bg-gray-900/90 border border-blue-500 text-blue-400 shadow-lg"
           aria-label="Unlock controls"
         >
@@ -520,7 +549,13 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
 
       {/* Bottom Bar (No horizontal volume line) */}
       {showControls && !locked && (
-        <div className="absolute bottom-0 left-0 right-0 z-20 px-4 pb-4 pt-6 bg-gradient-to-t from-black/90 via-black/60 to-transparent">
+        <div
+          data-controls="bottom"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          className="absolute bottom-0 left-0 right-0 z-20 px-4 pb-4 pt-6 bg-gradient-to-t from-black/90 via-black/60 to-transparent"
+        >
           <div className="flex items-center gap-3 mb-3">
             <span className="text-xs font-mono text-gray-200 w-11">{formatTime(currentTime)}</span>
             <input
