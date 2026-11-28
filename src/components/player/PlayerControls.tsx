@@ -44,7 +44,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   onSeek,
   volume,
   isMuted,
-  onVolumeChange,
+  onVolumeChange: _onVolumeChange,
   onToggleMute,
   onSeekRelative,
   seekInterval,
@@ -179,16 +179,6 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             >
               <VolumeIcon className="w-5 h-5" />
             </button>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={isMuted ? 0 : volume}
-              onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
-              className="w-16 md:w-24 accent-primary-500 cursor-pointer h-1.5 bg-white/20 rounded-lg appearance-none opacity-80 group-hover/vol:opacity-100 transition-opacity"
-              aria-label="Volume slider"
-            />
           </div>
 
           {/* Time Display */}
