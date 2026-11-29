@@ -19,12 +19,14 @@ import {
   hasAllFilesPermission,
   requestAllFilesPermission,
   scanNativeVideos,
+  exitApp,
 } from '../../services/nativeMediaScanner';
 
 export type VideoFile = {
   id?: string;
   file?: File;
   url: string;
+  path?: string;
   name: string;
   thumbnail?: string;
   lastModified?: number;
@@ -120,6 +122,7 @@ export const VideoLibrary: React.FC<{
       arr.push({
         name: item.name,
         url: item.url,
+        path: item.path,
         lastModified: item.lastModified,
       });
       map.set(item.folderName, arr);
@@ -230,7 +233,7 @@ export const VideoLibrary: React.FC<{
     localStorage.setItem('giplayer-last-opened-folder', JSON.stringify({ name: folder.name }));
   };
 
-  const handleBack = () => {
+  const handleBack = useCallback(() => {
     if (selectedFolder) {
       setSelectedFolder(null);
       localStorage.removeItem('giplayer-last-opened-folder');
@@ -238,7 +241,19 @@ export const VideoLibrary: React.FC<{
       setFolders([]);
       localStorage.removeItem('giplayer-last-folder');
     }
-  };
+  }, [selectedFolder]);
+
+  useEffect(() => {
+    const onHwBack = () => {
+      if (selectedFolder) {
+        handleBack();
+      } else {
+        exitApp();
+      }
+    };
+    window.addEventListener('giplayer-hardware-back', onHwBack);
+    return () => window.removeEventListener('giplayer-hardware-back', onHwBack);
+  }, [selectedFolder, handleBack]);
 
   const handleQuickShare = async () => {
     const shareUrl = window.location.href;

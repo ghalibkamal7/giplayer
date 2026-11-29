@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Hls from 'hls.js';
+import { nativePlayer, type NativeAudioTrack } from '../../services/nativeMediaScanner';
 import {
   X,
   Music,
@@ -24,6 +25,7 @@ import {
 
 export interface MoreOptionsVideo {
   url: string;
+  path?: string;
   name: string;
   file?: File;
 }
@@ -50,11 +52,17 @@ function srtToVtt(srt: string): string {
 export default function MoreOptionsMenu({
   video,
   onClose,
+  nativeActive = false,
+  nativeMeta,
+  initialModal = null,
 }: {
   video: MoreOptionsVideo;
   onClose: () => void;
+  nativeActive?: boolean;
+  nativeMeta?: { duration: number; videoWidth: number; videoHeight: number };
+  initialModal?: string | null;
 }) {
-  const [activeModal, setActiveModal] = useState<string | null>(null);
+  const [activeModal, setActiveModal] = useState<string | null>(initialModal);
   const [videoDisplay, setVideoDisplay] = useState(
     () => localStorage.getItem('giplayer-video-display') !== 'false'
   );
@@ -89,26 +97,83 @@ export default function MoreOptionsMenu({
   // 1. Audio Track Modal
   const AudioTrackModal = () => {
     const videoEl = getVideoEl() as (HTMLVideoElement & { audioTracks?: any }) | null;
-    const tracks = videoEl?.audioTracks ? Array.from(videoEl.audioTracks as any[]) : [];
+    const htmlTracks = videoEl?.audioTracks ? Array.from(videoEl.audioTracks as any[]) : [];
     const [selectedIdx, setSelectedIdx] = useState(() =>
-      Math.max(0, tracks.findIndex((t: any) => t.enabled))
+      Math.max(0, htmlTracks.findIndex((t: any) => t.enabled))
     );
+    const [nativeTracks, setNativeTracks] = useState<NativeAudioTrack[]>([]);
+    const [nativeSelected, setNativeSelected] = useState<number>(-1);
+    const [loadingTracks, setLoadingTracks] = useState(nativeActive);
 
-    const selectTrack = (idx: number) => {
-      tracks.forEach((t: any, i: number) => {
+    useEffect(() => {
+      if (!nativeActive) return;
+      let cancelled = false;
+      nativePlayer
+        .getAudioTracks()
+        .then((res) => {
+          if (cancelled) return;
+          setNativeTracks(res?.tracks || []);
+          setNativeSelected(typeof res?.selectedIndex === 'number' ? res.selectedIndex : -1);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setLoadingTracks(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, []);
+
+    const selectHtmlTrack = (idx: number) => {
+      htmlTracks.forEach((t: any, i: number) => {
         t.enabled = i === idx;
       });
       setSelectedIdx(idx);
     };
 
+    const selectNativeTrack = async (index: number) => {
+      try {
+        const res = await nativePlayer.selectAudioTrack(index);
+        setNativeTracks(res?.tracks || nativeTracks);
+        setNativeSelected(typeof res?.selectedIndex === 'number' ? res.selectedIndex : index);
+      } catch {
+        // ignore
+      }
+    };
+
     return (
       <ModalShell title="Audio Track" onClose={() => setActiveModal(null)}>
-        {tracks.length > 0 ? (
+        {nativeActive ? (
+          loadingTracks ? (
+            <p className="text-sm text-gray-400">Loading audio tracks...</p>
+          ) : nativeTracks.length > 0 ? (
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {nativeTracks.map((t) => (
+                <button
+                  key={t.index}
+                  onClick={() => selectNativeTrack(t.index)}
+                  className={`w-full text-left px-3 py-2.5 rounded-lg border transition flex items-center justify-between ${
+                    nativeSelected === t.index
+                      ? 'border-blue-500 bg-blue-500/20 text-white'
+                      : 'border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700'
+                  }`}
+                >
+                  <span className="text-sm font-medium">{t.label}</span>
+                  {nativeSelected === t.index && (
+                    <span className="text-xs text-blue-400 font-semibold">Active</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-gray-300">Default audio track is active.</p>
+          )
+        ) : htmlTracks.length > 0 ? (
           <div className="space-y-2">
-            {tracks.map((t: any, idx: number) => (
+            {htmlTracks.map((t: any, idx: number) => (
               <button
                 key={idx}
-                onClick={() => selectTrack(idx)}
+                onClick={() => selectHtmlTrack(idx)}
                 className={`w-full text-left px-3 py-2 rounded-lg border transition ${
                   selectedIdx === idx
                     ? 'border-blue-500 bg-blue-500/20 text-white'
@@ -238,31 +303,34 @@ export default function MoreOptionsMenu({
       const videoEl = getVideoEl();
       setActiveRatio(ratio);
       localStorage.setItem('giplayer-aspect-ratio', ratio);
-      if (!videoEl) return;
-
-      videoEl.style.aspectRatio = '';
-      switch (ratio) {
-        case 'fit':
-          videoEl.style.objectFit = 'contain';
-          break;
-        case 'fill':
-        case 'stretch':
-          videoEl.style.objectFit = 'fill';
-          break;
-        case 'crop':
-          videoEl.style.objectFit = 'cover';
-          break;
-        case 'original':
-          videoEl.style.objectFit = 'none';
-          break;
-        case '16:9':
-          videoEl.style.objectFit = 'cover';
-          videoEl.style.aspectRatio = '16 / 9';
-          break;
-        case '4:3':
-          videoEl.style.objectFit = 'cover';
-          videoEl.style.aspectRatio = '4 / 3';
-          break;
+      if (nativeActive) {
+        nativePlayer.setAspect(ratio);
+      }
+      if (videoEl) {
+        videoEl.style.aspectRatio = '';
+        switch (ratio) {
+          case 'fit':
+            videoEl.style.objectFit = 'contain';
+            break;
+          case 'fill':
+          case 'stretch':
+            videoEl.style.objectFit = 'fill';
+            break;
+          case 'crop':
+            videoEl.style.objectFit = 'cover';
+            break;
+          case 'original':
+            videoEl.style.objectFit = 'none';
+            break;
+          case '16:9':
+            videoEl.style.objectFit = 'cover';
+            videoEl.style.aspectRatio = '16 / 9';
+            break;
+          case '4:3':
+            videoEl.style.objectFit = 'cover';
+            videoEl.style.aspectRatio = '4 / 3';
+            break;
+        }
       }
       window.dispatchEvent(new Event('giplayer-setting-changed'));
     };
@@ -541,14 +609,15 @@ export default function MoreOptionsMenu({
   // 7. Information Modal
   const InformationModal = () => {
     const videoEl = getVideoEl();
-    const sizeMB = video.file ? `${(video.file.size / (1024 * 1024)).toFixed(2)} MB` : 'Unknown';
+    const sizeMB = video.file ? `${(video.file.size / (1024 * 1024)).toFixed(2)} MB` : 'Local Device';
     const type = video.file?.type || video.name.split('.').pop()?.toUpperCase() || 'Video';
-    const durationStr = videoEl && Number.isFinite(videoEl.duration)
-      ? `${Math.floor(videoEl.duration / 60)}m ${Math.floor(videoEl.duration % 60)}s`
+    const rawDur = nativeActive ? nativeMeta?.duration : videoEl?.duration;
+    const durationStr = rawDur && Number.isFinite(rawDur) && rawDur > 0
+      ? `${Math.floor(rawDur / 60)}m ${Math.floor(rawDur % 60)}s`
       : 'Unknown';
-    const resolution = videoEl && videoEl.videoWidth
-      ? `${videoEl.videoWidth} × ${videoEl.videoHeight}`
-      : 'Unknown';
+    const w = nativeActive ? nativeMeta?.videoWidth : videoEl?.videoWidth;
+    const h = nativeActive ? nativeMeta?.videoHeight : videoEl?.videoHeight;
+    const resolution = w && h ? `${w} × ${h}` : 'Unknown';
 
     return (
       <ModalShell title="Media Information" onClose={() => setActiveModal(null)}>
@@ -715,19 +784,34 @@ export default function MoreOptionsMenu({
       localStorage.setItem(storageKey, JSON.stringify(updated));
     };
 
-    const addBookmark = () => {
-      const videoEl = getVideoEl();
-      if (!videoEl) return;
+    const addBookmark = async () => {
+      let cur = 0;
+      if (nativeActive) {
+        try {
+          const st = await nativePlayer.getState();
+          cur = st.currentTime || 0;
+        } catch {
+          cur = 0;
+        }
+      } else {
+        const videoEl = getVideoEl();
+        if (!videoEl) return;
+        cur = videoEl.currentTime;
+      }
       save([
         ...bookmarks,
-        { id: Date.now().toString(), time: videoEl.currentTime, note: note.trim() },
+        { id: Date.now().toString(), time: cur, note: note.trim() },
       ]);
       setNote('');
     };
 
     const jumpTo = (time: number) => {
-      const videoEl = getVideoEl();
-      if (videoEl) videoEl.currentTime = time;
+      if (nativeActive) {
+        nativePlayer.seek(time);
+      } else {
+        const videoEl = getVideoEl();
+        if (videoEl) videoEl.currentTime = time;
+      }
       setActiveModal(null);
       onClose();
     };
@@ -809,6 +893,7 @@ export default function MoreOptionsMenu({
       const next = !repeat;
       setRepeat(next);
       localStorage.setItem('giplayer-repeat', String(next));
+      if (nativeActive) nativePlayer.setLooping(next);
       window.dispatchEvent(new Event('giplayer-setting-changed'));
     };
 
@@ -816,8 +901,12 @@ export default function MoreOptionsMenu({
       if (sleepMins <= 0) return;
       setTimerMsg(`Sleep timer set for ${sleepMins} min(s).`);
       window.setTimeout(() => {
-        const videoEl = getVideoEl();
-        if (videoEl) videoEl.pause();
+        if (nativeActive) {
+          nativePlayer.pause();
+        } else {
+          const videoEl = getVideoEl();
+          if (videoEl) videoEl.pause();
+        }
       }, sleepMins * 60 * 1000);
     };
 
@@ -862,7 +951,12 @@ export default function MoreOptionsMenu({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div
+        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+      >
         <div className="bg-gray-900 border border-gray-800 text-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 shadow-2xl">
           <div className="flex justify-between items-center mb-5">
             <h2 className="text-lg font-semibold">More Options</h2>

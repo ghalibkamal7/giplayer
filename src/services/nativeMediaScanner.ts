@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
 
 export interface NativeVideoEntry {
   name: string;
@@ -8,10 +9,57 @@ export interface NativeVideoEntry {
   size: number;
 }
 
+export interface NativeAudioTrack {
+  index: number;
+  language: string;
+  label: string;
+}
+
+export interface NativePlayResult {
+  duration: number;
+  videoWidth: number;
+  videoHeight: number;
+  tracks: NativeAudioTrack[];
+  selectedIndex: number;
+}
+
+export interface NativePlayerState {
+  currentTime: number;
+  duration: number;
+  isPlaying: boolean;
+  videoWidth?: number;
+  videoHeight?: number;
+}
+
 interface MediaScannerPlugin {
   hasAllFilesPermission(): Promise<{ granted: boolean }>;
   requestAllFilesPermission(): Promise<{ granted: boolean }>;
   scanVideos(): Promise<{ videos: NativeVideoEntry[] }>;
+  setImmersiveMode(opts: { enabled: boolean }): Promise<void>;
+  exitApp(): Promise<void>;
+  nativePlay(opts: {
+    path: string;
+    startTime?: number;
+    aspectMode?: string;
+  }): Promise<NativePlayResult>;
+  nativePause(): Promise<void>;
+  nativeResume(): Promise<void>;
+  nativeSeek(opts: { time: number }): Promise<void>;
+  nativeSetSpeed(opts: { speed: number }): Promise<void>;
+  nativeSetVolume(opts: { volume: number }): Promise<void>;
+  nativeSetLooping(opts: { looping: boolean }): Promise<void>;
+  nativeSetAspect(opts: { mode: string }): Promise<void>;
+  nativeGetAudioTracks(): Promise<{ tracks: NativeAudioTrack[]; selectedIndex: number }>;
+  nativeSelectAudioTrack(opts: { index: number }): Promise<{
+    tracks: NativeAudioTrack[];
+    selectedIndex: number;
+  }>;
+  nativeGetState(): Promise<NativePlayerState>;
+  nativeStop(): Promise<void>;
+  addListener(
+    eventName: 'nativePlayerEvent',
+    listenerFunc: (event: { type: string; what?: number; extra?: number }) => void
+  ): Promise<PluginListenerHandle>;
 }
 
 const MediaScanner = registerPlugin<MediaScannerPlugin>('MediaScanner');
@@ -41,14 +89,51 @@ export async function requestAllFilesPermission(): Promise<boolean> {
 }
 
 export async function scanNativeVideos(): Promise<
-  { name: string; url: string; folderName: string; lastModified: number }[]
+  { name: string; url: string; path: string; folderName: string; lastModified: number }[]
 > {
   if (!isNativeAndroid()) return [];
   const res = await MediaScanner.scanVideos();
   return (res?.videos || []).map((v) => ({
     name: v.name,
     url: Capacitor.convertFileSrc(v.path),
+    path: v.path,
     folderName: v.folderName || 'Internal Storage',
     lastModified: v.lastModified || Date.now(),
   }));
 }
+
+export async function setImmersiveMode(enabled: boolean): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await MediaScanner.setImmersiveMode({ enabled });
+  } catch {
+    // ignore
+  }
+}
+
+export async function exitApp(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await MediaScanner.exitApp();
+  } catch {
+    // ignore
+  }
+}
+
+export const nativePlayer = {
+  play: (path: string, startTime = 0, aspectMode = 'fit') =>
+    MediaScanner.nativePlay({ path, startTime, aspectMode }),
+  pause: () => MediaScanner.nativePause(),
+  resume: () => MediaScanner.nativeResume(),
+  seek: (time: number) => MediaScanner.nativeSeek({ time }),
+  setSpeed: (speed: number) => MediaScanner.nativeSetSpeed({ speed }),
+  setVolume: (volume: number) => MediaScanner.nativeSetVolume({ volume }),
+  setLooping: (looping: boolean) => MediaScanner.nativeSetLooping({ looping }),
+  setAspect: (mode: string) => MediaScanner.nativeSetAspect({ mode }),
+  getAudioTracks: () => MediaScanner.nativeGetAudioTracks(),
+  selectAudioTrack: (index: number) => MediaScanner.nativeSelectAudioTrack({ index }),
+  getState: () => MediaScanner.nativeGetState(),
+  stop: () => MediaScanner.nativeStop(),
+  addListener: (cb: (event: { type: string; what?: number; extra?: number }) => void) =>
+    MediaScanner.addListener('nativePlayerEvent', cb),
+};

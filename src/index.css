@@ -42,6 +42,13 @@
     overflow-x: hidden;
   }
 
+  html.native-player-active,
+  html.native-player-active body,
+  html.native-player-active #root {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
   button,
   input,
   select {

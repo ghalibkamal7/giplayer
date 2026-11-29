@@ -18,6 +18,11 @@ import {
   Sun,
 } from 'lucide-react';
 import MoreOptionsMenu, { MoreOptionsVideo } from './MoreOptionsMenu';
+import {
+  isNativeAndroid,
+  nativePlayer,
+  setImmersiveMode,
+} from '../../services/nativeMediaScanner';
 
 export type AdvancedPlayerProps = {
   video: MoreOptionsVideo;
@@ -27,10 +32,10 @@ export type AdvancedPlayerProps = {
 };
 
 const ASPECT_MODES = [
-  { fit: 'contain' as const, label: 'Fit' },
-  { fit: 'cover' as const, label: 'Fill (Crop)' },
-  { fit: 'fill' as const, label: 'Stretch' },
-  { fit: 'none' as const, label: 'Original' },
+  { id: 'fit', fit: 'contain' as const, label: 'Fit' },
+  { id: 'crop', fit: 'cover' as const, label: 'Fill (Crop)' },
+  { id: 'stretch', fit: 'fill' as const, label: 'Stretch' },
+  { id: 'original', fit: 'none' as const, label: 'Original' },
 ];
 
 const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
@@ -43,6 +48,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const hideTimerRef = useRef<number | null>(null);
   const lastTimeUpdateRef = useRef<number>(0);
+  const currentTimeRef = useRef<number>(0);
   const longPressTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{
     x: number;
@@ -53,6 +59,15 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   } | null>(null);
   const lastTapRef = useRef<{ time: number; side: 'left' | 'right' } | null>(null);
 
+  const canUseNative = isNativeAndroid() && !video.url.startsWith('blob:');
+  const [useNativeSurface, setUseNativeSurface] = useState(canUseNative);
+  const [nativeVolume, setNativeVolume] = useState(1);
+  const [nativeMeta, setNativeMeta] = useState<{
+    duration: number;
+    videoWidth: number;
+    videoHeight: number;
+  }>({ duration: 0, videoWidth: 0, videoHeight: 0 });
+
   const [isPlaying, setIsPlaying] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
   const [showControls, setShowControls] = useState(true);
@@ -60,10 +75,15 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   const [speed, setSpeed] = useState(1);
   const [tempFast, setTempFast] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  const [moreInitialModal, setMoreInitialModal] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [aspectIdx, setAspectIdx] = useState(0);
+  const [aspectIdx, setAspectIdx] = useState(() => {
+    const saved = localStorage.getItem('giplayer-aspect-ratio');
+    const idx = ASPECT_MODES.findIndex((m) => m.id === saved);
+    return idx >= 0 ? idx : 0;
+  });
   const [brightness, setBrightness] = useState(() =>
     parseFloat(localStorage.getItem('giplayer-brightness') || '1')
   );
@@ -82,6 +102,26 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     () => localStorage.getItem('giplayer-repeat') === 'true'
   );
 
+  // Enter Android immersive fullscreen on mount, restore on unmount
+  useEffect(() => {
+    setImmersiveMode(true);
+    return () => {
+      setImmersiveMode(false);
+      if (isNativeAndroid()) {
+        nativePlayer.stop();
+      }
+      document.documentElement.classList.remove('native-player-active');
+    };
+  }, []);
+
+  useEffect(() => {
+    if (useNativeSurface) {
+      document.documentElement.classList.add('native-player-active');
+    } else {
+      document.documentElement.classList.remove('native-player-active');
+    }
+  }, [useNativeSurface]);
+
   // Sync settings changes from MoreOptionsMenu
   useEffect(() => {
     const syncSettings = () => {
@@ -90,6 +130,9 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       setRepeatMode(localStorage.getItem('giplayer-repeat') === 'true');
       const b = parseFloat(localStorage.getItem('giplayer-brightness') || '1');
       setBrightness(b);
+      const savedAspect = localStorage.getItem('giplayer-aspect-ratio');
+      const idx = ASPECT_MODES.findIndex((m) => m.id === savedAspect);
+      if (idx >= 0) setAspectIdx(idx);
     };
     window.addEventListener('giplayer-setting-changed', syncSettings);
     return () => window.removeEventListener('giplayer-setting-changed', syncSettings);
@@ -97,23 +140,102 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
 
   // Save playback position helper
   const saveCurrentPosition = useCallback(() => {
-    const el = videoRef.current;
-    if (el && el.currentTime > 0) {
-      localStorage.setItem(`giplayer-pos-${video.name}`, el.currentTime.toString());
+    const pos = useNativeSurface
+      ? currentTimeRef.current
+      : videoRef.current?.currentTime || 0;
+    if (pos > 0) {
+      localStorage.setItem(`giplayer-pos-${video.name}`, pos.toString());
     }
-  }, [video.name]);
+  }, [video.name, useNativeSurface]);
 
-  // Reset state on video change
+  // Start native playback on Android when video changes
   useEffect(() => {
     setCurrentTime(0);
+    currentTimeRef.current = 0;
     setDuration(0);
-  }, [video.url, video.name]);
+
+    const shouldUseNative = isNativeAndroid() && !video.url.startsWith('blob:');
+    setUseNativeSurface(shouldUseNative);
+    if (!shouldUseNative) return;
+
+    let cancelled = false;
+    setIsBuffering(true);
+
+    const saved = localStorage.getItem(`giplayer-pos-${video.name}`);
+    const startSec = saved ? parseFloat(saved) : 0;
+    const validStart = Number.isFinite(startSec) && startSec > 0 ? startSec : 0;
+    const source = video.path || video.url;
+    const aspectId = ASPECT_MODES[aspectIdx]?.id || 'fit';
+
+    nativePlayer
+      .play(source, validStart, aspectId)
+      .then((res) => {
+        if (cancelled) return;
+        setIsBuffering(false);
+        setIsPlaying(true);
+        if (res?.duration) {
+          setDuration(res.duration);
+          setNativeMeta({
+            duration: res.duration,
+            videoWidth: res.videoWidth || 0,
+            videoHeight: res.videoHeight || 0,
+          });
+        }
+        nativePlayer.setLooping(repeatMode);
+        if (speed !== 1) nativePlayer.setSpeed(speed);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Fallback to HTML5 <video> if MediaPlayer fails
+        setUseNativeSurface(false);
+        setIsBuffering(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [video.url, video.path, video.name]);
+
+  // Poll native player state every 250ms
+  useEffect(() => {
+    if (!useNativeSurface) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const st = await nativePlayer.getState();
+        if (typeof st.currentTime === 'number') {
+          currentTimeRef.current = st.currentTime;
+          setCurrentTime(st.currentTime);
+        }
+        if (typeof st.duration === 'number' && st.duration > 0) {
+          setDuration(st.duration);
+        }
+        setIsPlaying(Boolean(st.isPlaying));
+      } catch {
+        // ignore
+      }
+    }, 250);
+
+    const listenerPromise = nativePlayer.addListener((evt) => {
+      if (evt.type === 'ended') {
+        setIsPlaying(false);
+        if (onNext && !repeatMode) onNext();
+      }
+    });
+
+    return () => {
+      window.clearInterval(timer);
+      listenerPromise.then((h) => h.remove()).catch(() => {});
+    };
+  }, [useNativeSurface, onNext, repeatMode]);
 
   // Save playback position periodically and on background/hide/unload
   useEffect(() => {
     const id = window.setInterval(saveCurrentPosition, 2000);
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') saveCurrentPosition();
+      if (document.visibilityState === 'hidden') {
+        saveCurrentPosition();
+        if (useNativeSurface) nativePlayer.pause();
+      }
     };
     window.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', saveCurrentPosition);
@@ -125,7 +247,30 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       window.removeEventListener('pagehide', saveCurrentPosition);
       window.removeEventListener('beforeunload', saveCurrentPosition);
     };
-  }, [saveCurrentPosition]);
+  }, [saveCurrentPosition, useNativeSurface]);
+
+  const handleBackClick = useCallback(() => {
+    saveCurrentPosition();
+    if (isNativeAndroid()) {
+      nativePlayer.stop();
+      setImmersiveMode(false);
+    }
+    if (onBack) onBack();
+    else window.history.back();
+  }, [onBack, saveCurrentPosition]);
+
+  // Handle Android hardware Back button
+  useEffect(() => {
+    const onHwBack = () => {
+      if (showMore) {
+        setShowMore(false);
+      } else {
+        handleBackClick();
+      }
+    };
+    window.addEventListener('giplayer-hardware-back', onHwBack);
+    return () => window.removeEventListener('giplayer-hardware-back', onHwBack);
+  }, [showMore, handleBackClick]);
 
   const scheduleHide = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
@@ -151,6 +296,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     const now = performance.now();
     if (now - lastTimeUpdateRef.current >= 250) {
       lastTimeUpdateRef.current = now;
+      currentTimeRef.current = el.currentTime;
       setCurrentTime(el.currentTime);
     }
   };
@@ -166,12 +312,24 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       const parsed = parseFloat(saved);
       if (Number.isFinite(parsed) && parsed > 0 && (dur === 0 || parsed < dur - 1)) {
         el.currentTime = parsed;
+        currentTimeRef.current = parsed;
         setCurrentTime(parsed);
       }
     }
   };
 
   const togglePlay = useCallback(() => {
+    if (useNativeSurface) {
+      if (isPlaying) {
+        nativePlayer.pause();
+        setIsPlaying(false);
+      } else {
+        nativePlayer.resume();
+        setIsPlaying(true);
+      }
+      scheduleHide();
+      return;
+    }
     const el = videoRef.current;
     if (!el) return;
     if (el.paused) {
@@ -182,19 +340,29 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       setIsPlaying(false);
     }
     scheduleHide();
-  }, [scheduleHide]);
+  }, [scheduleHide, useNativeSurface, isPlaying]);
 
   const seek = useCallback(
     (seconds: number) => {
+      if (useNativeSurface) {
+        const target = Math.max(0, Math.min(duration || 999999, currentTimeRef.current + seconds));
+        nativePlayer.seek(target);
+        currentTimeRef.current = target;
+        setCurrentTime(target);
+        setGestureHud({ type: 'seek', value: `${seconds > 0 ? '+' : ''}${seconds}s` });
+        window.setTimeout(() => setGestureHud(null), 700);
+        return;
+      }
       const el = videoRef.current;
       if (!el) return;
       const target = Math.max(0, Math.min(el.duration || duration, el.currentTime + seconds));
       el.currentTime = target;
+      currentTimeRef.current = target;
       setCurrentTime(target);
       setGestureHud({ type: 'seek', value: `${seconds > 0 ? '+' : ''}${seconds}s` });
       window.setTimeout(() => setGestureHud(null), 700);
     },
-    [duration]
+    [duration, useNativeSurface]
   );
 
   // Keyboard shortcuts (respects Shortcuts toggle)
@@ -254,6 +422,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   const toggleSubtitlesQuick = () => {
     const el = videoRef.current;
     if (!el || el.textTracks.length === 0) {
+      setMoreInitialModal('subtitle');
       setShowMore(true);
       return;
     }
@@ -261,10 +430,20 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     track.mode = track.mode === 'showing' ? 'hidden' : 'showing';
   };
 
+  // Check if a touch target is inside a control area (buttons, inputs, selects)
+  const isTouchOnControl = (target: EventTarget | null): boolean => {
+    if (!target || !(target instanceof HTMLElement)) return false;
+    return !!(
+      target.closest('button') ||
+      target.closest('input') ||
+      target.closest('select') ||
+      target.closest('[data-controls]')
+    );
+  };
+
   // Touch gestures: vertical swipe left = brightness, vertical swipe right = volume, double-tap seek, long-press 2x
   const handleTouchStart = (e: React.TouchEvent) => {
     if (locked || e.touches.length !== 1) return;
-    // Don't start gesture tracking if touching a control element
     if (isTouchOnControl(e.target)) return;
     const touch = e.touches[0];
     const rect = containerRef.current?.getBoundingClientRect();
@@ -273,13 +452,16 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     touchStartRef.current = {
       x: touch.clientX,
       y: touch.clientY,
-      vol: videoRef.current?.volume ?? 1,
+      vol: useNativeSurface ? nativeVolume : (videoRef.current?.volume ?? 1),
       bright: brightness,
       mode: 'none',
     };
 
     longPressTimerRef.current = window.setTimeout(() => {
-      if (videoRef.current) {
+      if (useNativeSurface) {
+        nativePlayer.setSpeed(2);
+        setTempFast(true);
+      } else if (videoRef.current) {
         videoRef.current.playbackRate = 2;
         setTempFast(true);
       }
@@ -310,24 +492,18 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         setBrightness(nextBright);
         localStorage.setItem('giplayer-brightness', String(nextBright));
         setGestureHud({ type: 'brightness', value: `${Math.round(nextBright * 100)}%` });
-      } else if (videoRef.current) {
+      } else {
         const nextVol = Math.max(0, Math.min(1, touchStartRef.current.vol + delta));
-        videoRef.current.volume = nextVol;
-        setGestureHud({ type: 'volume', value: `${Math.round(nextVol * 100)}%` });
+        if (useNativeSurface) {
+          setNativeVolume(nextVol);
+          nativePlayer.setVolume(nextVol);
+          setGestureHud({ type: 'volume', value: `${Math.round(nextVol * 100)}%` });
+        } else if (videoRef.current) {
+          videoRef.current.volume = nextVol;
+          setGestureHud({ type: 'volume', value: `${Math.round(nextVol * 100)}%` });
+        }
       }
     }
-  };
-
-  // Check if a touch target is inside a control area (buttons, inputs, selects)
-  const isTouchOnControl = (target: EventTarget | null): boolean => {
-    if (!target || !(target instanceof HTMLElement)) return false;
-    // Check if the target itself or any ancestor is a button, input, select, or has the data-controls attribute
-    return !!(
-      target.closest('button') ||
-      target.closest('input') ||
-      target.closest('select') ||
-      target.closest('[data-controls]')
-    );
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
@@ -335,13 +511,16 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
-    if (tempFast && videoRef.current) {
-      videoRef.current.playbackRate = speed;
+    if (tempFast) {
+      if (useNativeSurface) {
+        nativePlayer.setSpeed(speed);
+      } else if (videoRef.current) {
+        videoRef.current.playbackRate = speed;
+      }
       setTempFast(false);
     }
     setGestureHud(null);
 
-    // If the touch landed on a control element (button, input, select), don't toggle controls
     if (isTouchOnControl(e.target)) {
       touchStartRef.current = null;
       return;
@@ -380,6 +559,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
 
   const onDoubleClick = (e: React.MouseEvent) => {
     if (locked) return;
+    if (isTouchOnControl(e.target)) return;
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const clickX = e.clientX - rect.left;
@@ -393,21 +573,26 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     return `${m}:${sec}`;
   };
 
-  const handleBackClick = () => {
-    if (onBack) onBack();
-    else window.history.back();
-  };
-
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 w-screen h-[100dvh] bg-black text-white flex items-center justify-center select-none overflow-hidden"
+      className={`fixed inset-0 w-screen h-[100dvh] ${
+        useNativeSurface ? 'bg-transparent' : 'bg-black'
+      } text-white flex items-center justify-center select-none overflow-hidden`}
       onMouseMove={scheduleHide}
       onDoubleClick={onDoubleClick}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
+      {/* Brightness dim overlay for native SurfaceView */}
+      {useNativeSurface && brightness < 1 && (
+        <div
+          className="absolute inset-0 bg-black pointer-events-none z-10"
+          style={{ opacity: Math.min(0.7, Math.max(0, 1 - brightness)) }}
+        />
+      )}
+
       {/* Top Bar */}
       {showControls && !locked && (
         <div
@@ -427,7 +612,10 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
           <span className="flex-1 mx-3 text-sm font-medium truncate">{video.name}</span>
           <div className="flex items-center gap-1.5">
             <button
-              onClick={() => setShowMore(true)}
+              onClick={() => {
+                setMoreInitialModal('audio');
+                setShowMore(true);
+              }}
               className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
               title="Audio Track"
             >
@@ -452,7 +640,11 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
               onChange={(e) => {
                 const s = parseFloat(e.target.value);
                 setSpeed(s);
-                if (videoRef.current) videoRef.current.playbackRate = s;
+                if (useNativeSurface) {
+                  nativePlayer.setSpeed(s);
+                } else if (videoRef.current) {
+                  videoRef.current.playbackRate = s;
+                }
               }}
               className="bg-gray-900/90 border border-white/25 text-white text-xs rounded-full px-2 py-1.5"
               aria-label="Playback Speed"
@@ -465,7 +657,10 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
               <option value={2}>2×</option>
             </select>
             <button
-              onClick={() => setShowMore(true)}
+              onClick={() => {
+                setMoreInitialModal(null);
+                setShowMore(true);
+              }}
               className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
               title="More Options"
             >
@@ -475,38 +670,40 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         </div>
       )}
 
-      {/* Video Element */}
-      <video
-        ref={videoRef}
-        src={video.url}
-        playsInline
-        preload="metadata"
-        loop={repeatMode}
-        autoPlay
-        controls={false}
-        style={{
-          objectFit: ASPECT_MODES[aspectIdx].fit,
-          filter: `brightness(${brightness})`,
-          opacity: videoDisplay ? 1 : 0,
-        }}
-        className="absolute inset-0 w-full h-full min-w-0 min-h-0 transition-opacity duration-200"
-        onTimeUpdate={onTimeUpdate}
-        onLoadedMetadata={onLoadedMetadata}
-        onWaiting={() => setIsBuffering(true)}
-        onPlaying={() => {
-          setIsBuffering(false);
-          setIsPlaying(true);
-        }}
-        onPause={() => {
-          setIsPlaying(false);
-          saveCurrentPosition();
-        }}
-        onCanPlay={() => setIsBuffering(false)}
-      />
+      {/* HTML5 Video Element (used on Web or fallback) */}
+      {!useNativeSurface && (
+        <video
+          ref={videoRef}
+          src={video.url}
+          playsInline
+          preload="metadata"
+          loop={repeatMode}
+          autoPlay
+          controls={false}
+          style={{
+            objectFit: ASPECT_MODES[aspectIdx].fit,
+            filter: `brightness(${brightness})`,
+            opacity: videoDisplay ? 1 : 0,
+          }}
+          className="absolute inset-0 w-full h-full min-w-0 min-h-0 transition-opacity duration-200"
+          onTimeUpdate={onTimeUpdate}
+          onLoadedMetadata={onLoadedMetadata}
+          onWaiting={() => setIsBuffering(true)}
+          onPlaying={() => {
+            setIsBuffering(false);
+            setIsPlaying(true);
+          }}
+          onPause={() => {
+            setIsPlaying(false);
+            saveCurrentPosition();
+          }}
+          onCanPlay={() => setIsBuffering(false)}
+        />
+      )}
 
       {/* Video Display Off Notice */}
       {!videoDisplay && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div className="absolute inset-0 bg-black flex items-center justify-center pointer-events-none z-10">
           <div className="px-4 py-2 rounded-full bg-gray-900/90 border border-gray-700 text-xs text-gray-300">
             Video Display is OFF (Audio Only)
           </div>
@@ -547,7 +744,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         </button>
       )}
 
-      {/* Bottom Bar (No horizontal volume line) */}
+      {/* Bottom Bar */}
       {showControls && !locked && (
         <div
           data-controls="bottom"
@@ -566,8 +763,13 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
               value={currentTime}
               onChange={(e) => {
                 const value = parseFloat(e.target.value);
+                currentTimeRef.current = value;
                 setCurrentTime(value);
-                if (videoRef.current) videoRef.current.currentTime = value;
+                if (useNativeSurface) {
+                  nativePlayer.seek(value);
+                } else if (videoRef.current) {
+                  videoRef.current.currentTime = value;
+                }
               }}
               className="flex-1 accent-blue-500 h-1.5 cursor-pointer"
               aria-label="Seek bar"
@@ -615,7 +817,12 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
                 onClick={() => {
                   const nextIdx = (aspectIdx + 1) % ASPECT_MODES.length;
                   setAspectIdx(nextIdx);
-                  setGestureHud({ type: 'seek', value: ASPECT_MODES[nextIdx].label });
+                  const mode = ASPECT_MODES[nextIdx];
+                  localStorage.setItem('giplayer-aspect-ratio', mode.id);
+                  if (useNativeSurface) {
+                    nativePlayer.setAspect(mode.id);
+                  }
+                  setGestureHud({ type: 'seek', value: mode.label });
                   window.setTimeout(() => setGestureHud(null), 800);
                 }}
                 className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
@@ -636,7 +843,16 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       )}
 
       {showMore && (
-        <MoreOptionsMenu video={video} onClose={() => setShowMore(false)} />
+        <MoreOptionsMenu
+          video={video}
+          nativeActive={useNativeSurface}
+          nativeMeta={nativeMeta}
+          initialModal={moreInitialModal}
+          onClose={() => {
+            setShowMore(false);
+            setMoreInitialModal(null);
+          }}
+        />
       )}
     </div>
   );
