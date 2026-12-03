@@ -55,7 +55,9 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     y: number;
     vol: number;
     bright: number;
-    mode: 'none' | 'brightness' | 'volume';
+    startTime: number;
+    seekTarget?: number;
+    mode: 'none' | 'brightness' | 'volume' | 'seek';
   } | null>(null);
   const lastTapRef = useRef<{ time: number; side: 'left' | 'right' } | null>(null);
 
@@ -446,7 +448,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     );
   };
 
-  // Touch gestures: vertical swipe left = brightness, vertical swipe right = volume, double-tap seek, long-press 2x
+  // Touch gestures: vertical swipe left = brightness, vertical swipe right = volume, horizontal swipe = seek, double-tap seek, long-press 2x
   const handleTouchStart = (e: React.TouchEvent) => {
     if (locked || e.touches.length !== 1) return;
     if (isTouchOnControl(e.target)) return;
@@ -459,6 +461,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       y: touch.clientY,
       vol: useNativeSurface ? nativeVolume : (videoRef.current?.volume ?? 1),
       bright: brightness,
+      startTime: currentTimeRef.current,
       mode: 'none',
     };
 
@@ -477,7 +480,8 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     if (locked || !touchStartRef.current || e.touches.length !== 1) return;
     const touch = e.touches[0];
     const dy = touchStartRef.current.y - touch.clientY;
-    const dx = Math.abs(touch.clientX - touchStartRef.current.x);
+    const signedDx = touch.clientX - touchStartRef.current.x;
+    const dx = Math.abs(signedDx);
 
     if (Math.abs(dy) > 12 || dx > 12) {
       if (longPressTimerRef.current) {
@@ -486,28 +490,47 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       }
     }
 
-    if (Math.abs(dy) > 16 && Math.abs(dy) > dx) {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const isLeft = touchStartRef.current.x - rect.left < rect.width / 2;
-      const delta = dy / (rect.height * 0.6);
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
 
-      if (isLeft) {
-        const nextBright = Math.max(0.3, Math.min(1.8, touchStartRef.current.bright + delta));
-        setBrightness(nextBright);
-        localStorage.setItem('giplayer-brightness', String(nextBright));
-        setGestureHud({ type: 'brightness', value: `${Math.round(nextBright * 100)}%` });
-      } else {
-        const nextVol = Math.max(0, Math.min(1, touchStartRef.current.vol + delta));
-        if (useNativeSurface) {
-          setNativeVolume(nextVol);
-          nativePlayer.setVolume(nextVol);
-          setGestureHud({ type: 'volume', value: `${Math.round(nextVol * 100)}%` });
-        } else if (videoRef.current) {
-          videoRef.current.volume = nextVol;
-          setGestureHud({ type: 'volume', value: `${Math.round(nextVol * 100)}%` });
-        }
+    if (touchStartRef.current.mode === 'none') {
+      if (Math.abs(dy) > 16 && Math.abs(dy) > dx) {
+        const isLeft = touchStartRef.current.x - rect.left < rect.width / 2;
+        touchStartRef.current.mode = isLeft ? 'brightness' : 'volume';
+      } else if (dx > 16 && dx > Math.abs(dy)) {
+        touchStartRef.current.mode = 'seek';
       }
+    }
+
+    if (touchStartRef.current.mode === 'brightness') {
+      const delta = dy / (rect.height * 0.6);
+      const nextBright = Math.max(0.3, Math.min(1.8, touchStartRef.current.bright + delta));
+      setBrightness(nextBright);
+      localStorage.setItem('giplayer-brightness', String(nextBright));
+      setGestureHud({ type: 'brightness', value: `${Math.round(nextBright * 100)}%` });
+    } else if (touchStartRef.current.mode === 'volume') {
+      const delta = dy / (rect.height * 0.6);
+      const nextVol = Math.max(0, Math.min(1, touchStartRef.current.vol + delta));
+      if (useNativeSurface) {
+        setNativeVolume(nextVol);
+        nativePlayer.setVolume(nextVol);
+        setGestureHud({ type: 'volume', value: `${Math.round(nextVol * 100)}%` });
+      } else if (videoRef.current) {
+        videoRef.current.volume = nextVol;
+        setGestureHud({ type: 'volume', value: `${Math.round(nextVol * 100)}%` });
+      }
+    } else if (touchStartRef.current.mode === 'seek') {
+      const deltaSec = Math.round((signedDx / rect.width) * 90);
+      const maxDur = duration > 0 ? duration : 999999;
+      const target = Math.max(0, Math.min(maxDur, touchStartRef.current.startTime + deltaSec));
+      touchStartRef.current.seekTarget = target;
+      setCurrentTime(target);
+      const diff = Math.round(target - touchStartRef.current.startTime);
+      const sign = diff > 0 ? '+' : '';
+      setGestureHud({
+        type: 'seek',
+        value: `${formatTime(target)} (${sign}${diff}s)`,
+      });
     }
   };
 
@@ -524,6 +547,24 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       }
       setTempFast(false);
     }
+
+    if (
+      touchStartRef.current?.mode === 'seek' &&
+      typeof touchStartRef.current.seekTarget === 'number'
+    ) {
+      const target = touchStartRef.current.seekTarget;
+      currentTimeRef.current = target;
+      setCurrentTime(target);
+      if (useNativeSurface) {
+        nativePlayer.seek(target);
+      } else if (videoRef.current) {
+        videoRef.current.currentTime = target;
+      }
+      setGestureHud(null);
+      touchStartRef.current = null;
+      return;
+    }
+
     setGestureHud(null);
 
     if (isTouchOnControl(e.target)) {
