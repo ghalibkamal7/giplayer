@@ -47,6 +47,7 @@ public class MediaScannerPlugin extends Plugin {
     private SurfaceView surfaceView;
     private SurfaceHolder surfaceHolder;
     private MediaPlayer mediaPlayer;
+    private long playSessionId = 0;
     private String currentAspectMode = "fit";
     private int videoWidth = 0;
     private int videoHeight = 0;
@@ -378,14 +379,21 @@ public class MediaScannerPlugin extends Plugin {
 
     private void releasePlayerInternal() {
         if (mediaPlayer != null) {
-            try {
-                if (mediaPlayer.isPlaying()) mediaPlayer.stop();
-            } catch (Exception ignored) {}
-            try {
-                mediaPlayer.reset();
-                mediaPlayer.release();
-            } catch (Exception ignored) {}
+            MediaPlayer old = mediaPlayer;
             mediaPlayer = null;
+            try {
+                old.setVolume(0f, 0f);
+            } catch (Exception ignored) {}
+            try {
+                if (old.isPlaying()) old.stop();
+            } catch (Exception ignored) {}
+            try {
+                old.setDisplay(null);
+            } catch (Exception ignored) {}
+            try {
+                old.reset();
+                old.release();
+            } catch (Exception ignored) {}
         }
         videoWidth = 0;
         videoHeight = 0;
@@ -409,6 +417,7 @@ public class MediaScannerPlugin extends Plugin {
         }
 
         activity.runOnUiThread(() -> {
+            final long mySession = ++playSessionId;
             currentAspectMode = aspect;
             releasePlayerInternal();
             ensureSurfaceSetup();
@@ -428,12 +437,25 @@ public class MediaScannerPlugin extends Plugin {
                 }
 
                 mp.setOnVideoSizeChangedListener((player, w, h) -> {
+                    if (mySession != playSessionId || mediaPlayer != player) return;
                     videoWidth = w;
                     videoHeight = h;
                     updateSurfaceAspect();
                 });
 
                 mp.setOnPreparedListener(player -> {
+                    if (mySession != playSessionId || mediaPlayer != player) {
+                        try {
+                            player.setVolume(0f, 0f);
+                            player.reset();
+                            player.release();
+                        } catch (Exception ignored) {}
+                        try {
+                            call.reject("Playback superseded");
+                        } catch (Exception ignored) {}
+                        return;
+                    }
+
                     videoWidth = player.getVideoWidth();
                     videoHeight = player.getVideoHeight();
                     updateSurfaceAspect();
@@ -456,12 +478,19 @@ public class MediaScannerPlugin extends Plugin {
                 });
 
                 mp.setOnCompletionListener(player -> {
+                    if (mySession != playSessionId || mediaPlayer != player) return;
                     JSObject evt = new JSObject();
                     evt.put("type", "ended");
                     notifyListeners("nativePlayerEvent", evt);
                 });
 
                 mp.setOnErrorListener((player, what, extra) -> {
+                    if (mySession != playSessionId || mediaPlayer != player) {
+                        try {
+                            player.release();
+                        } catch (Exception ignored) {}
+                        return true;
+                    }
                     JSObject evt = new JSObject();
                     evt.put("type", "error");
                     evt.put("what", what);
@@ -625,6 +654,7 @@ public class MediaScannerPlugin extends Plugin {
     @PluginMethod
     public void nativeStop(PluginCall call) {
         getActivity().runOnUiThread(() -> {
+            playSessionId++;
             releasePlayerInternal();
             if (surfaceContainer != null) {
                 surfaceContainer.setVisibility(View.GONE);

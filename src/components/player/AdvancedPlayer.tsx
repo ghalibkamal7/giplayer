@@ -156,7 +156,10 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
 
     const shouldUseNative = isNativeAndroid() && !video.url.startsWith('blob:');
     setUseNativeSurface(shouldUseNative);
-    if (!shouldUseNative) return;
+    if (!shouldUseNative) {
+      if (isNativeAndroid()) nativePlayer.stop();
+      return;
+    }
 
     let cancelled = false;
     setIsBuffering(true);
@@ -186,13 +189,15 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       })
       .catch(() => {
         if (cancelled) return;
-        // Fallback to HTML5 <video> if MediaPlayer fails
+        // Ensure native MediaPlayer is stopped before falling back to HTML5 <video>
+        nativePlayer.stop();
         setUseNativeSurface(false);
         setIsBuffering(false);
       });
 
     return () => {
       cancelled = true;
+      nativePlayer.stop();
     };
   }, [video.url, video.path, video.name]);
 
