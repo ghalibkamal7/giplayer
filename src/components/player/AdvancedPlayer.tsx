@@ -23,6 +23,11 @@ import {
   nativePlayer,
   setImmersiveMode,
 } from '../../services/nativeMediaScanner';
+import {
+  parseSubtitles,
+  getActiveCueText,
+  type SubtitleCue,
+} from '../../utils/subtitles';
 
 export type AdvancedPlayerProps = {
   video: MoreOptionsVideo;
@@ -103,6 +108,14 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   const [repeatMode, setRepeatMode] = useState(
     () => localStorage.getItem('giplayer-repeat') === 'true'
   );
+  const [subEnabled, setSubEnabled] = useState(
+    () => localStorage.getItem('giplayer-sub-enabled') !== 'false'
+  );
+  const [subFontSize, setSubFontSize] = useState(
+    () => parseInt(localStorage.getItem('giplayer-sub-size') || '18', 10) || 18
+  );
+  const [embeddedSubText, setEmbeddedSubText] = useState('');
+  const [externalCues, setExternalCues] = useState<SubtitleCue[]>([]);
 
   // Enter Android immersive fullscreen on mount, restore on unmount
   useEffect(() => {
@@ -130,14 +143,30 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       setVideoDisplay(localStorage.getItem('giplayer-video-display') !== 'false');
       setShortcutsEnabled(localStorage.getItem('giplayer-shortcuts') !== 'false');
       setRepeatMode(localStorage.getItem('giplayer-repeat') === 'true');
+      setSubEnabled(localStorage.getItem('giplayer-sub-enabled') !== 'false');
+      const fz = parseInt(localStorage.getItem('giplayer-sub-size') || '18', 10);
+      if (Number.isFinite(fz) && fz >= 12 && fz <= 32) setSubFontSize(fz);
       const b = parseFloat(localStorage.getItem('giplayer-brightness') || '1');
       setBrightness(b);
       const savedAspect = localStorage.getItem('giplayer-aspect-ratio');
       const idx = ASPECT_MODES.findIndex((m) => m.id === savedAspect);
       if (idx >= 0) setAspectIdx(idx);
     };
+    const onSubLoaded = (e: Event) => {
+      const detail = (e as CustomEvent<{ name: string; content: string }>).detail;
+      if (!detail || !detail.content) {
+        setExternalCues([]);
+        return;
+      }
+      setEmbeddedSubText('');
+      setExternalCues(parseSubtitles(detail.content));
+    };
     window.addEventListener('giplayer-setting-changed', syncSettings);
-    return () => window.removeEventListener('giplayer-setting-changed', syncSettings);
+    window.addEventListener('giplayer-subtitle-loaded', onSubLoaded);
+    return () => {
+      window.removeEventListener('giplayer-setting-changed', syncSettings);
+      window.removeEventListener('giplayer-subtitle-loaded', onSubLoaded);
+    };
   }, []);
 
   // Save playback position helper
@@ -188,6 +217,32 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         }
         nativePlayer.setLooping(repeatMode);
         if (speed !== 1) nativePlayer.setSpeed(speed);
+
+        // Auto-load sidecar .srt/.vtt or first embedded subtitle track
+        setEmbeddedSubText('');
+        setExternalCues([]);
+        nativePlayer
+          .findSidecarSubtitles(source)
+          .then(async (subRes) => {
+            if (cancelled) return;
+            const firstSidecar = subRes?.files?.[0];
+            if (firstSidecar) {
+              try {
+                const fileRes = await nativePlayer.readTextFile(firstSidecar.path);
+                if (!cancelled && fileRes?.content) {
+                  setExternalCues(parseSubtitles(fileRes.content));
+                  return;
+                }
+              } catch {
+                // ignore read errors
+              }
+            }
+            const trackRes = await nativePlayer.getSubtitleTracks().catch(() => null);
+            if (!cancelled && trackRes?.tracks && trackRes.tracks.length > 0) {
+              await nativePlayer.selectSubtitleTrack(trackRes.tracks[0].index).catch(() => {});
+            }
+          })
+          .catch(() => {});
       })
       .catch(() => {
         if (cancelled) return;
@@ -226,6 +281,8 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       if (evt.type === 'ended') {
         setIsPlaying(false);
         if (onNext && !repeatMode) onNext();
+      } else if (evt.type === 'subtitle') {
+        setEmbeddedSubText(evt.text || '');
       }
     });
 
@@ -776,6 +833,29 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
           <span>{gestureHud.value}</span>
         </div>
       )}
+
+      {/* Subtitle Overlay (works for auto-detected sidecar .srt/.vtt, loaded files & embedded tracks) */}
+      {subEnabled && (() => {
+        const subText =
+          externalCues.length > 0
+            ? getActiveCueText(externalCues, currentTime)
+            : embeddedSubText;
+        if (!subText) return null;
+        return (
+          <div
+            className={`absolute left-4 right-4 z-20 flex justify-center pointer-events-none transition-all duration-150 ${
+              showControls && !locked ? 'bottom-28' : 'bottom-8'
+            }`}
+          >
+            <div
+              className="px-3 py-1 rounded-md bg-black/55 text-white text-center font-medium leading-snug whitespace-pre-line text-shadow-subtitle max-w-[92%]"
+              style={{ fontSize: `${subFontSize}px` }}
+            >
+              {subText}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Lock-only unlock button */}
       {locked && showControls && (

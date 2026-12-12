@@ -16,6 +16,17 @@ export interface NativeAudioTrack {
   label: string;
 }
 
+export interface NativeSubtitleTrack {
+  index: number;
+  language: string;
+  label: string;
+}
+
+export interface SidecarSubtitleFile {
+  name: string;
+  path: string;
+}
+
 export interface NativePlayResult {
   duration: number;
   videoWidth: number;
@@ -56,11 +67,18 @@ interface MediaScannerPlugin {
     tracks: NativeAudioTrack[];
     selectedIndex: number;
   }>;
+  nativeGetSubtitleTracks(): Promise<{ tracks: NativeSubtitleTrack[]; selectedIndex: number }>;
+  nativeSelectSubtitleTrack(opts: { index: number }): Promise<{
+    tracks: NativeSubtitleTrack[];
+    selectedIndex: number;
+  }>;
+  findSidecarSubtitles(opts: { videoPath: string }): Promise<{ files: SidecarSubtitleFile[] }>;
+  readTextFile(opts: { path: string }): Promise<{ content: string }>;
   nativeGetState(): Promise<NativePlayerState>;
   nativeStop(): Promise<void>;
   addListener(
     eventName: 'nativePlayerEvent',
-    listenerFunc: (event: { type: string; what?: number; extra?: number }) => void
+    listenerFunc: (event: { type: string; text?: string; what?: number; extra?: number }) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -152,8 +170,12 @@ export const nativePlayer = {
   setAspect: (mode: string) => MediaScanner.nativeSetAspect({ mode }),
   getAudioTracks: () => MediaScanner.nativeGetAudioTracks(),
   selectAudioTrack: (index: number) => MediaScanner.nativeSelectAudioTrack({ index }),
+  getSubtitleTracks: () => MediaScanner.nativeGetSubtitleTracks(),
+  selectSubtitleTrack: (index: number) => MediaScanner.nativeSelectSubtitleTrack({ index }),
+  findSidecarSubtitles: (videoPath: string) => MediaScanner.findSidecarSubtitles({ videoPath }),
+  readTextFile: (path: string) => MediaScanner.readTextFile({ path }),
   getState: () => MediaScanner.nativeGetState(),
   stop: () => MediaScanner.nativeStop(),
-  addListener: (cb: (event: { type: string; what?: number; extra?: number }) => void) =>
+  addListener: (cb: (event: { type: string; text?: string; what?: number; extra?: number }) => void) =>
     MediaScanner.addListener('nativePlayerEvent', cb),
 };

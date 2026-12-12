@@ -42,7 +42,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
@@ -59,6 +61,7 @@ public class MediaScannerPlugin extends Plugin {
     private SurfaceHolder surfaceHolder;
     private MediaPlayer mediaPlayer;
     private long playSessionId = 0;
+    private int selectedSubtitleTrackIndex = -1;
     private String currentAspectMode = "fit";
     private int videoWidth = 0;
     private int videoHeight = 0;
@@ -509,6 +512,7 @@ public class MediaScannerPlugin extends Plugin {
         }
         videoWidth = 0;
         videoHeight = 0;
+        selectedSubtitleTrackIndex = -1;
     }
 
     @PluginMethod
@@ -553,6 +557,14 @@ public class MediaScannerPlugin extends Plugin {
                     videoWidth = w;
                     videoHeight = h;
                     updateSurfaceAspect();
+                });
+
+                mp.setOnTimedTextListener((player, text) -> {
+                    if (mySession != playSessionId || mediaPlayer != player) return;
+                    JSObject evt = new JSObject();
+                    evt.put("type", "subtitle");
+                    evt.put("text", text != null && text.getText() != null ? text.getText() : "");
+                    notifyListeners("nativePlayerEvent", evt);
                 });
 
                 mp.setOnPreparedListener(player -> {
@@ -776,6 +788,131 @@ public class MediaScannerPlugin extends Plugin {
                 webView.setBackgroundColor(Color.parseColor("#0b0e11"));
             }
             call.resolve();
+        });
+    }
+
+    private JSObject buildSubtitleTracksResult() {
+        JSArray tracks = new JSArray();
+        if (mediaPlayer != null) {
+            try {
+                MediaPlayer.TrackInfo[] infos = mediaPlayer.getTrackInfo();
+                int subCounter = 0;
+                for (int i = 0; i < infos.length; i++) {
+                    int type = infos[i].getTrackType();
+                    if (type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT
+                        || type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE) {
+                        subCounter++;
+                        String lang = infos[i].getLanguage();
+                        String langDisplay = (lang == null || lang.isEmpty() || "und".equalsIgnoreCase(lang))
+                            ? "Subtitle " + subCounter
+                            : new Locale(lang).getDisplayLanguage();
+                        if (langDisplay == null || langDisplay.isEmpty()) langDisplay = lang;
+                        JSObject obj = new JSObject();
+                        obj.put("index", i);
+                        obj.put("language", lang != null ? lang : "und");
+                        obj.put("label", "Track " + subCounter + " (" + langDisplay + ")");
+                        tracks.put(obj);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        JSObject res = new JSObject();
+        res.put("tracks", tracks);
+        res.put("selectedIndex", selectedSubtitleTrackIndex);
+        return res;
+    }
+
+    @PluginMethod
+    public void nativeGetSubtitleTracks(PluginCall call) {
+        getActivity().runOnUiThread(() -> call.resolve(buildSubtitleTracksResult()));
+    }
+
+    @PluginMethod
+    public void nativeSelectSubtitleTrack(PluginCall call) {
+        int index = call.getInt("index", -1);
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (mediaPlayer != null) {
+                    if (selectedSubtitleTrackIndex >= 0 && selectedSubtitleTrackIndex != index) {
+                        try {
+                            mediaPlayer.deselectTrack(selectedSubtitleTrackIndex);
+                        } catch (Exception ignored) {}
+                    }
+                    if (index >= 0) {
+                        mediaPlayer.selectTrack(index);
+                        selectedSubtitleTrackIndex = index;
+                    } else {
+                        selectedSubtitleTrackIndex = -1;
+                        JSObject evt = new JSObject();
+                        evt.put("type", "subtitle");
+                        evt.put("text", "");
+                        notifyListeners("nativePlayerEvent", evt);
+                    }
+                }
+            } catch (Exception e) {
+                call.reject("Failed to switch subtitle track: " + e.getMessage());
+                return;
+            }
+            call.resolve(buildSubtitleTracksResult());
+        });
+    }
+
+    @PluginMethod
+    public void findSidecarSubtitles(PluginCall call) {
+        String rawPath = call.getString("videoPath");
+        JSArray files = new JSArray();
+        if (rawPath != null && !rawPath.isEmpty()) {
+            String path = resolvePlayableSource(rawPath);
+            try {
+                File videoFile = new File(path);
+                File parent = videoFile.getParentFile();
+                if (parent != null && parent.isDirectory()) {
+                    String name = videoFile.getName();
+                    int dot = name.lastIndexOf('.');
+                    String baseName = (dot > 0 ? name.substring(0, dot) : name).toLowerCase(Locale.ROOT);
+                    File[] children = parent.listFiles();
+                    if (children != null) {
+                        for (File child : children) {
+                            if (!child.isFile()) continue;
+                            String cn = child.getName().toLowerCase(Locale.ROOT);
+                            if ((cn.endsWith(".srt") || cn.endsWith(".vtt")) && cn.startsWith(baseName)) {
+                                JSObject item = new JSObject();
+                                item.put("name", child.getName());
+                                item.put("path", child.getAbsolutePath());
+                                files.put(item);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        JSObject res = new JSObject();
+        res.put("files", files);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void readTextFile(PluginCall call) {
+        String rawPath = call.getString("path");
+        if (rawPath == null || rawPath.isEmpty()) {
+            call.reject("Missing file path");
+            return;
+        }
+        String path = resolvePlayableSource(rawPath);
+        thumbExecutor.execute(() -> {
+            try (FileInputStream fis = new FileInputStream(path);
+                 ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[4096];
+                int len;
+                while ((len = fis.read(buf)) != -1) {
+                    bos.write(buf, 0, len);
+                }
+                JSObject res = new JSObject();
+                res.put("content", bos.toString("UTF-8"));
+                call.resolve(res);
+            } catch (Exception e) {
+                call.reject("Failed to read file: " + e.getMessage());
+            }
         });
     }
 }

@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Hls from 'hls.js';
-import { nativePlayer, type NativeAudioTrack } from '../../services/nativeMediaScanner';
+import {
+  nativePlayer,
+  type NativeAudioTrack,
+  type NativeSubtitleTrack,
+  type SidecarSubtitleFile,
+} from '../../services/nativeMediaScanner';
 import {
   X,
   Music,
@@ -200,14 +205,106 @@ export default function MoreOptionsMenu({
     const [fontSize, setFontSize] = useState(() =>
       localStorage.getItem('giplayer-sub-size') || '18'
     );
-    const [subEnabled, setSubEnabled] = useState(true);
+    const [subEnabled, setSubEnabled] = useState(
+      () => localStorage.getItem('giplayer-sub-enabled') !== 'false'
+    );
+    const [embeddedTracks, setEmbeddedTracks] = useState<NativeSubtitleTrack[]>([]);
+    const [selectedEmbedded, setSelectedEmbedded] = useState<number>(-1);
+    const [sidecarFiles, setSidecarFiles] = useState<SidecarSubtitleFile[]>([]);
+
+    useEffect(() => {
+      if (!nativeActive) return;
+      let cancelled = false;
+      nativePlayer
+        .getSubtitleTracks()
+        .then((res) => {
+          if (cancelled) return;
+          setEmbeddedTracks(res?.tracks || []);
+          setSelectedEmbedded(typeof res?.selectedIndex === 'number' ? res.selectedIndex : -1);
+        })
+        .catch(() => {});
+
+      const vPath = video.path || video.url;
+      if (vPath) {
+        nativePlayer
+          .findSidecarSubtitles(vPath)
+          .then((res) => {
+            if (cancelled) return;
+            setSidecarFiles(res?.files || []);
+          })
+          .catch(() => {});
+      }
+      return () => {
+        cancelled = true;
+      };
+    }, []);
+
+    const selectEmbeddedTrack = async (index: number) => {
+      try {
+        // Clear external cues when switching to an embedded track or Off
+        window.dispatchEvent(
+          new CustomEvent('giplayer-subtitle-loaded', {
+            detail: { name: '', content: '' },
+          })
+        );
+        const res = await nativePlayer.selectSubtitleTrack(index);
+        setEmbeddedTracks(res?.tracks || embeddedTracks);
+        setSelectedEmbedded(typeof res?.selectedIndex === 'number' ? res.selectedIndex : index);
+        if (index >= 0) {
+          setSubEnabled(true);
+          localStorage.setItem('giplayer-sub-enabled', 'true');
+          window.dispatchEvent(new Event('giplayer-setting-changed'));
+          setStatus('Embedded subtitle selected.');
+        } else {
+          setStatus('Subtitles turned off.');
+        }
+      } catch {
+        setStatus('Could not switch subtitle track.');
+      }
+    };
+
+    const loadSidecarFile = async (file: SidecarSubtitleFile) => {
+      try {
+        await nativePlayer.selectSubtitleTrack(-1);
+        setSelectedEmbedded(-1);
+        const res = await nativePlayer.readTextFile(file.path);
+        window.dispatchEvent(
+          new CustomEvent('giplayer-subtitle-loaded', {
+            detail: { name: file.name, content: res.content || '' },
+          })
+        );
+        setSubEnabled(true);
+        localStorage.setItem('giplayer-sub-enabled', 'true');
+        window.dispatchEvent(new Event('giplayer-setting-changed'));
+        setStatus(`Loaded: ${file.name}`);
+      } catch {
+        setStatus(`Failed to load ${file.name}`);
+      }
+    };
 
     const handleSubtitleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
-      const videoEl = getVideoEl();
-      if (!file || !videoEl) return;
+      if (!file) return;
 
       const text = await file.text();
+      if (nativeActive) {
+        await nativePlayer.selectSubtitleTrack(-1).catch(() => {});
+        setSelectedEmbedded(-1);
+        window.dispatchEvent(
+          new CustomEvent('giplayer-subtitle-loaded', {
+            detail: { name: file.name, content: text },
+          })
+        );
+        setSubEnabled(true);
+        localStorage.setItem('giplayer-sub-enabled', 'true');
+        window.dispatchEvent(new Event('giplayer-setting-changed'));
+        setStatus(`Loaded subtitle: ${file.name}`);
+        return;
+      }
+
+      const videoEl = getVideoEl();
+      if (!videoEl) return;
+
       const vttContent = file.name.toLowerCase().endsWith('.srt') ? srtToVtt(text) : text;
       const blob = new Blob([vttContent], { type: 'text/vtt' });
       const url = URL.createObjectURL(blob);
@@ -227,9 +324,11 @@ export default function MoreOptionsMenu({
     };
 
     const toggleSubtitles = () => {
-      const videoEl = getVideoEl();
       const next = !subEnabled;
       setSubEnabled(next);
+      localStorage.setItem('giplayer-sub-enabled', String(next));
+      window.dispatchEvent(new Event('giplayer-setting-changed'));
+      const videoEl = getVideoEl();
       if (videoEl) {
         Array.from(videoEl.textTracks).forEach((t) => {
           t.mode = next ? 'showing' : 'hidden';
@@ -245,7 +344,7 @@ export default function MoreOptionsMenu({
 
     return (
       <ModalShell title="Subtitles" onClose={() => setActiveModal(null)}>
-        <div className="space-y-4">
+        <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
           <div className="flex items-center justify-between">
             <span className="text-sm">Show Subtitles</span>
             <button
@@ -257,6 +356,55 @@ export default function MoreOptionsMenu({
               {subEnabled ? 'ON' : 'OFF'}
             </button>
           </div>
+
+          {nativeActive && embeddedTracks.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs text-gray-400">Embedded Tracks</p>
+              <button
+                onClick={() => selectEmbeddedTrack(-1)}
+                className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition flex items-center justify-between ${
+                  selectedEmbedded < 0
+                    ? 'border-blue-500 bg-blue-500/20 text-white'
+                    : 'border-gray-700 bg-gray-800 text-gray-300'
+                }`}
+              >
+                <span>Off</span>
+                {selectedEmbedded < 0 && <span className="text-xs text-blue-400">Active</span>}
+              </button>
+              {embeddedTracks.map((t) => (
+                <button
+                  key={t.index}
+                  onClick={() => selectEmbeddedTrack(t.index)}
+                  className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition flex items-center justify-between ${
+                    selectedEmbedded === t.index
+                      ? 'border-blue-500 bg-blue-500/20 text-white'
+                      : 'border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700'
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  {selectedEmbedded === t.index && (
+                    <span className="text-xs text-blue-400">Active</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {nativeActive && sidecarFiles.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs text-gray-400">Found Next to Video</p>
+              {sidecarFiles.map((f) => (
+                <button
+                  key={f.path}
+                  onClick={() => loadSidecarFile(f)}
+                  className="w-full text-left px-3 py-2 rounded-lg border border-gray-700 bg-gray-800 hover:bg-gray-700 text-xs text-gray-200 truncate"
+                >
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div>
             <label className="block text-xs text-gray-400 mb-1">Load .SRT or .VTT file</label>
             <input
