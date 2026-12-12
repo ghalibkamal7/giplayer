@@ -19,6 +19,7 @@ import {
   hasAllFilesPermission,
   requestAllFilesPermission,
   scanNativeVideos,
+  getNativeThumbnails,
   exitApp,
 } from '../../services/nativeMediaScanner';
 
@@ -123,6 +124,7 @@ export const VideoLibrary: React.FC<{
         name: item.name,
         url: item.url,
         path: item.path,
+        thumbnail: item.thumbnail,
         lastModified: item.lastModified,
       });
       map.set(item.folderName, arr);
@@ -175,6 +177,45 @@ export const VideoLibrary: React.FC<{
       }
     }
   }, [folders]);
+
+  // Generate missing native Android thumbnails in batches when opening a folder
+  useEffect(() => {
+    if (!isNativeAndroid() || !selectedFolder) return;
+    const missingPaths = selectedFolder.videos
+      .filter((v) => v.path && !v.thumbnail)
+      .map((v) => v.path as string);
+    if (missingPaths.length === 0) return;
+
+    let cancelled = false;
+    const folderName = selectedFolder.name;
+
+    (async () => {
+      for (let i = 0; i < missingPaths.length; i += 4) {
+        if (cancelled) break;
+        const batch = missingPaths.slice(i, i + 4);
+        const generated = await getNativeThumbnails(batch);
+        if (cancelled || Object.keys(generated).length === 0) continue;
+
+        const applyThumbs = (videos: VideoFile[]) =>
+          videos.map((v) =>
+            v.path && generated[v.path] ? { ...v, thumbnail: generated[v.path] } : v
+          );
+
+        setFolders((prev) =>
+          prev.map((f) => (f.name === folderName ? { ...f, videos: applyThumbs(f.videos) } : f))
+        );
+        setSelectedFolder((prev) =>
+          prev && prev.name === folderName
+            ? { ...prev, videos: applyThumbs(prev.videos) }
+            : prev
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFolder?.name]);
 
   const handleFolderSelect = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;

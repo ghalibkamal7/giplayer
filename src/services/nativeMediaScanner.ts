@@ -7,6 +7,7 @@ export interface NativeVideoEntry {
   folderName: string;
   lastModified: number;
   size: number;
+  thumbnailPath?: string;
 }
 
 export interface NativeAudioTrack {
@@ -35,6 +36,7 @@ interface MediaScannerPlugin {
   hasAllFilesPermission(): Promise<{ granted: boolean }>;
   requestAllFilesPermission(): Promise<{ granted: boolean }>;
   scanVideos(): Promise<{ videos: NativeVideoEntry[] }>;
+  getThumbnails(opts: { paths: string[] }): Promise<{ thumbnails: Record<string, string> }>;
   setImmersiveMode(opts: { enabled: boolean }): Promise<void>;
   exitApp(): Promise<void>;
   nativePlay(opts: {
@@ -89,7 +91,7 @@ export async function requestAllFilesPermission(): Promise<boolean> {
 }
 
 export async function scanNativeVideos(): Promise<
-  { name: string; url: string; path: string; folderName: string; lastModified: number }[]
+  { name: string; url: string; path: string; folderName: string; lastModified: number; thumbnail?: string }[]
 > {
   if (!isNativeAndroid()) return [];
   const res = await MediaScanner.scanVideos();
@@ -99,7 +101,25 @@ export async function scanNativeVideos(): Promise<
     path: v.path,
     folderName: v.folderName || 'Internal Storage',
     lastModified: v.lastModified || Date.now(),
+    thumbnail: v.thumbnailPath ? Capacitor.convertFileSrc(v.thumbnailPath) : undefined,
   }));
+}
+
+export async function getNativeThumbnails(paths: string[]): Promise<Record<string, string>> {
+  if (!isNativeAndroid() || paths.length === 0) return {};
+  try {
+    const res = await MediaScanner.getThumbnails({ paths });
+    const raw = res?.thumbnails || {};
+    const converted: Record<string, string> = {};
+    for (const [videoPath, thumbPath] of Object.entries(raw)) {
+      if (thumbPath) {
+        converted[videoPath] = Capacitor.convertFileSrc(thumbPath);
+      }
+    }
+    return converted;
+  } catch {
+    return {};
+  }
 }
 
 export async function setImmersiveMode(enabled: boolean): Promise<void> {

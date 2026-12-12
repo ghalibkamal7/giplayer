@@ -6,14 +6,18 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
+import android.media.ThumbnailUtils;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Size;
 import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -38,10 +42,17 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "MediaScanner")
 public class MediaScannerPlugin extends Plugin {
+
+    private final ExecutorService thumbExecutor = Executors.newFixedThreadPool(2);
 
     private FrameLayout surfaceContainer;
     private SurfaceView surfaceView;
@@ -135,6 +146,10 @@ public class MediaScannerPlugin extends Plugin {
                     item.put("folderName", folder != null ? folder : "Internal Storage");
                     item.put("lastModified", cursor.getLong(dateCol) * 1000L);
                     item.put("size", cursor.getLong(sizeCol));
+                    File thumbFile = getThumbnailCacheFile(path);
+                    if (thumbFile != null && thumbFile.exists() && thumbFile.length() > 0) {
+                        item.put("thumbnailPath", thumbFile.getAbsolutePath());
+                    }
                     videos.put(item);
                 }
             }
@@ -146,6 +161,103 @@ public class MediaScannerPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("videos", videos);
         call.resolve(ret);
+    }
+
+    private File getThumbnailCacheFile(String path) {
+        if (path == null || getContext() == null) return null;
+        try {
+            File dir = new File(getContext().getCacheDir(), "thumbs");
+            if (!dir.exists()) dir.mkdirs();
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest(path.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return new File(dir, sb.toString() + ".jpg");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String generateAndCacheThumbnail(String path) {
+        File cacheFile = getThumbnailCacheFile(path);
+        if (cacheFile == null) return null;
+        if (cacheFile.exists() && cacheFile.length() > 0) {
+            return cacheFile.getAbsolutePath();
+        }
+
+        Bitmap bmp = null;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                bmp = ThumbnailUtils.createVideoThumbnail(new File(path), new Size(320, 180), null);
+            } else {
+                bmp = ThumbnailUtils.createVideoThumbnail(path, MediaStore.Images.Thumbnails.MINI_KIND);
+            }
+        } catch (Exception ignored) {}
+
+        if (bmp == null) {
+            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+            try {
+                mmr.setDataSource(path);
+                bmp = mmr.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if (bmp == null) {
+                    bmp = mmr.getFrameAtTime(-1L);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                try { mmr.release(); } catch (Exception ignored) {}
+            }
+        }
+
+        if (bmp == null) return null;
+
+        try {
+            int w = bmp.getWidth();
+            int h = bmp.getHeight();
+            if (w > 320 && h > 0) {
+                int targetH = Math.max(1, (int) Math.round((320.0 / w) * h));
+                Bitmap scaled = Bitmap.createScaledBitmap(bmp, 320, targetH, true);
+                if (scaled != bmp) bmp.recycle();
+                bmp = scaled;
+            }
+            try (FileOutputStream out = new FileOutputStream(cacheFile)) {
+                bmp.compress(Bitmap.CompressFormat.JPEG, 75, out);
+            }
+            return cacheFile.getAbsolutePath();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (!bmp.isRecycled()) bmp.recycle();
+        }
+    }
+
+    @PluginMethod
+    public void getThumbnails(PluginCall call) {
+        JSArray paths = call.getArray("paths");
+        if (paths == null) {
+            JSObject ret = new JSObject();
+            ret.put("thumbnails", new JSObject());
+            call.resolve(ret);
+            return;
+        }
+
+        thumbExecutor.execute(() -> {
+            JSObject map = new JSObject();
+            for (int i = 0; i < paths.length(); i++) {
+                try {
+                    String path = paths.getString(i);
+                    if (path == null || path.isEmpty()) continue;
+                    String thumbPath = generateAndCacheThumbnail(path);
+                    if (thumbPath != null) {
+                        map.put(path, thumbPath);
+                    }
+                } catch (Exception ignored) {}
+            }
+            JSObject ret = new JSObject();
+            ret.put("thumbnails", map);
+            call.resolve(ret);
+        });
     }
 
     @PluginMethod
