@@ -9,8 +9,6 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.MediaMetadataRetriever;
-import android.media.MediaPlayer;
-import android.media.PlaybackParams;
 import android.media.ThumbnailUtils;
 import android.net.Uri;
 import android.os.Build;
@@ -19,7 +17,6 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Size;
 import android.view.Gravity;
-import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,11 +25,27 @@ import android.view.WindowManager;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 
+import androidx.annotation.OptIn;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -41,31 +54,50 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+@OptIn(markerClass = UnstableApi.class)
 @CapacitorPlugin(name = "MediaScanner")
 public class MediaScannerPlugin extends Plugin {
+
+    private static class TrackEntry {
+        final TrackGroup group;
+        final int trackIndex;
+        final String language;
+        final String label;
+        final boolean selected;
+
+        TrackEntry(TrackGroup group, int trackIndex, String language, String label, boolean selected) {
+            this.group = group;
+            this.trackIndex = trackIndex;
+            this.language = language;
+            this.label = label;
+            this.selected = selected;
+        }
+    }
 
     private final ExecutorService thumbExecutor = Executors.newFixedThreadPool(2);
 
     private FrameLayout surfaceContainer;
     private SurfaceView surfaceView;
-    private SurfaceHolder surfaceHolder;
-    private MediaPlayer mediaPlayer;
+    private ExoPlayer exoPlayer;
+    private PluginCall pendingPlayCall;
     private long playSessionId = 0;
-    private int selectedSubtitleTrackIndex = -1;
     private String currentAspectMode = "fit";
     private int videoWidth = 0;
     private int videoHeight = 0;
-    private boolean surfaceReady = false;
+    private final List<TrackEntry> audioTrackEntries = new ArrayList<>();
+    private final List<TrackEntry> subtitleTrackEntries = new ArrayList<>();
 
     @PluginMethod
     public void hasAllFilesPermission(PluginCall call) {
@@ -348,34 +380,6 @@ public class MediaScannerPlugin extends Plugin {
                 }
             });
 
-            surfaceHolder = surfaceView.getHolder();
-            surfaceHolder.addCallback(new SurfaceHolder.Callback() {
-                @Override
-                public void surfaceCreated(SurfaceHolder holder) {
-                    surfaceReady = true;
-                    if (mediaPlayer != null) {
-                        try {
-                            mediaPlayer.setDisplay(holder);
-                        } catch (Exception ignored) {}
-                    }
-                }
-
-                @Override
-                public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-                    updateSurfaceAspect();
-                }
-
-                @Override
-                public void surfaceDestroyed(SurfaceHolder holder) {
-                    surfaceReady = false;
-                    if (mediaPlayer != null) {
-                        try {
-                            mediaPlayer.setDisplay(null);
-                        } catch (Exception ignored) {}
-                    }
-                }
-            });
-
             parent.addView(surfaceContainer, 0);
         }
 
@@ -459,32 +463,90 @@ public class MediaScannerPlugin extends Plugin {
         return rawPath;
     }
 
+    private String formatLanguage(String lang, int fallbackIdx, String prefix) {
+        if (lang == null || lang.isEmpty() || "und".equalsIgnoreCase(lang)) {
+            return prefix + " " + fallbackIdx;
+        }
+        String display = new Locale(lang).getDisplayLanguage();
+        if (display == null || display.isEmpty()) display = lang;
+        return prefix + " " + fallbackIdx + " (" + display + ")";
+    }
+
+    private void refreshTrackLists() {
+        audioTrackEntries.clear();
+        subtitleTrackEntries.clear();
+        if (exoPlayer == null) return;
+
+        Tracks tracks = exoPlayer.getCurrentTracks();
+        int audioCount = 0;
+        int subCount = 0;
+
+        for (Tracks.Group group : tracks.getGroups()) {
+            int type = group.getType();
+            TrackGroup mediaGroup = group.getMediaTrackGroup();
+            if (type == C.TRACK_TYPE_AUDIO) {
+                for (int i = 0; i < group.length; i++) {
+                    audioCount++;
+                    Format fmt = group.getTrackFormat(i);
+                    String lang = fmt.language != null ? fmt.language : "und";
+                    String label = (fmt.label != null && !fmt.label.isEmpty())
+                        ? fmt.label
+                        : formatLanguage(lang, audioCount, "Audio");
+                    audioTrackEntries.add(new TrackEntry(
+                        mediaGroup, i, lang, label, group.isTrackSelected(i)
+                    ));
+                }
+            } else if (type == C.TRACK_TYPE_TEXT) {
+                for (int i = 0; i < group.length; i++) {
+                    subCount++;
+                    Format fmt = group.getTrackFormat(i);
+                    String lang = fmt.language != null ? fmt.language : "und";
+                    String label = (fmt.label != null && !fmt.label.isEmpty())
+                        ? fmt.label
+                        : formatLanguage(lang, subCount, "Track");
+                    subtitleTrackEntries.add(new TrackEntry(
+                        mediaGroup, i, lang, label, group.isTrackSelected(i)
+                    ));
+                }
+            }
+        }
+    }
+
     private JSObject buildAudioTracksResult() {
+        refreshTrackLists();
         JSArray tracks = new JSArray();
         int selectedIndex = -1;
-        if (mediaPlayer != null) {
-            try {
-                MediaPlayer.TrackInfo[] infos = mediaPlayer.getTrackInfo();
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    selectedIndex = mediaPlayer.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO);
-                }
-                int audioCounter = 0;
-                for (int i = 0; i < infos.length; i++) {
-                    if (infos[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
-                        audioCounter++;
-                        String lang = infos[i].getLanguage();
-                        String langDisplay = (lang == null || lang.isEmpty() || "und".equalsIgnoreCase(lang))
-                            ? "Unknown"
-                            : new Locale(lang).getDisplayLanguage();
-                        if (langDisplay == null || langDisplay.isEmpty()) langDisplay = lang;
-                        JSObject obj = new JSObject();
-                        obj.put("index", i);
-                        obj.put("language", lang != null ? lang : "und");
-                        obj.put("label", "Audio " + audioCounter + " (" + langDisplay + ")");
-                        tracks.put(obj);
-                    }
-                }
-            } catch (Exception ignored) {}
+        for (int i = 0; i < audioTrackEntries.size(); i++) {
+            TrackEntry entry = audioTrackEntries.get(i);
+            JSObject obj = new JSObject();
+            obj.put("index", i);
+            obj.put("language", entry.language);
+            obj.put("label", entry.label);
+            tracks.put(obj);
+            if (entry.selected && selectedIndex < 0) {
+                selectedIndex = i;
+            }
+        }
+        JSObject res = new JSObject();
+        res.put("tracks", tracks);
+        res.put("selectedIndex", selectedIndex);
+        return res;
+    }
+
+    private JSObject buildSubtitleTracksResult() {
+        refreshTrackLists();
+        JSArray tracks = new JSArray();
+        int selectedIndex = -1;
+        for (int i = 0; i < subtitleTrackEntries.size(); i++) {
+            TrackEntry entry = subtitleTrackEntries.get(i);
+            JSObject obj = new JSObject();
+            obj.put("index", i);
+            obj.put("language", entry.language);
+            obj.put("label", entry.label);
+            tracks.put(obj);
+            if (entry.selected && selectedIndex < 0) {
+                selectedIndex = i;
+            }
         }
         JSObject res = new JSObject();
         res.put("tracks", tracks);
@@ -493,26 +555,26 @@ public class MediaScannerPlugin extends Plugin {
     }
 
     private void releasePlayerInternal() {
-        if (mediaPlayer != null) {
-            MediaPlayer old = mediaPlayer;
-            mediaPlayer = null;
+        if (pendingPlayCall != null) {
             try {
-                old.setVolume(0f, 0f);
+                pendingPlayCall.reject("Playback superseded");
             } catch (Exception ignored) {}
+            pendingPlayCall = null;
+        }
+        if (exoPlayer != null) {
+            ExoPlayer old = exoPlayer;
+            exoPlayer = null;
             try {
-                if (old.isPlaying()) old.stop();
-            } catch (Exception ignored) {}
-            try {
-                old.setDisplay(null);
-            } catch (Exception ignored) {}
-            try {
-                old.reset();
+                old.setVolume(0f);
+                old.stop();
+                old.clearVideoSurface();
                 old.release();
             } catch (Exception ignored) {}
         }
+        audioTrackEntries.clear();
+        subtitleTrackEntries.clear();
         videoWidth = 0;
         videoHeight = 0;
-        selectedSubtitleTrackIndex = -1;
     }
 
     @PluginMethod
@@ -537,97 +599,92 @@ public class MediaScannerPlugin extends Plugin {
             currentAspectMode = aspect;
             releasePlayerInternal();
             ensureSurfaceSetup();
+            pendingPlayCall = call;
 
             try {
-                MediaPlayer mp = new MediaPlayer();
-                mediaPlayer = mp;
+                DefaultTrackSelector trackSelector = new DefaultTrackSelector(getContext());
+                ExoPlayer player = new ExoPlayer.Builder(getContext())
+                    .setTrackSelector(trackSelector)
+                    .build();
+                exoPlayer = player;
+                player.setVideoSurfaceView(surfaceView);
 
-                if (source.startsWith("http://") || source.startsWith("https://") || source.startsWith("content://")) {
-                    mp.setDataSource(getContext(), Uri.parse(source));
-                } else {
-                    mp.setDataSource(source);
-                }
-
-                if (surfaceReady && surfaceHolder != null && surfaceHolder.getSurface().isValid()) {
-                    mp.setDisplay(surfaceHolder);
-                }
-
-                mp.setOnVideoSizeChangedListener((player, w, h) -> {
-                    if (mySession != playSessionId || mediaPlayer != player) return;
-                    videoWidth = w;
-                    videoHeight = h;
-                    updateSurfaceAspect();
-                });
-
-                mp.setOnTimedTextListener((player, text) -> {
-                    if (mySession != playSessionId || mediaPlayer != player) return;
-                    JSObject evt = new JSObject();
-                    evt.put("type", "subtitle");
-                    evt.put("text", text != null && text.getText() != null ? text.getText() : "");
-                    notifyListeners("nativePlayerEvent", evt);
-                });
-
-                mp.setOnPreparedListener(player -> {
-                    if (mySession != playSessionId || mediaPlayer != player) {
-                        try {
-                            player.setVolume(0f, 0f);
-                            player.reset();
-                            player.release();
-                        } catch (Exception ignored) {}
-                        try {
-                            call.reject("Playback superseded");
-                        } catch (Exception ignored) {}
-                        return;
+                player.addListener(new Player.Listener() {
+                    @Override
+                    public void onVideoSizeChanged(VideoSize size) {
+                        if (mySession != playSessionId || exoPlayer != player) return;
+                        videoWidth = size.width;
+                        videoHeight = size.height;
+                        updateSurfaceAspect();
                     }
 
-                    videoWidth = player.getVideoWidth();
-                    videoHeight = player.getVideoHeight();
-                    updateSurfaceAspect();
+                    @Override
+                    public void onCues(CueGroup cueGroup) {
+                        if (mySession != playSessionId || exoPlayer != player) return;
+                        StringBuilder sb = new StringBuilder();
+                        for (Cue cue : cueGroup.cues) {
+                            if (cue.text != null && cue.text.length() > 0) {
+                                if (sb.length() > 0) sb.append('\n');
+                                sb.append(cue.text.toString());
+                            }
+                        }
+                        JSObject evt = new JSObject();
+                        evt.put("type", "subtitle");
+                        evt.put("text", sb.toString());
+                        notifyListeners("nativePlayerEvent", evt);
+                    }
 
-                    if (startTimeSec > 0) {
-                        int ms = (int) (startTimeSec * 1000);
-                        int dur = player.getDuration();
-                        if (dur <= 0 || ms < dur - 1000) {
-                            player.seekTo(ms);
+                    @Override
+                    public void onTracksChanged(Tracks tracks) {
+                        if (mySession != playSessionId || exoPlayer != player) return;
+                        refreshTrackLists();
+                    }
+
+                    @Override
+                    public void onPlaybackStateChanged(int playbackState) {
+                        if (mySession != playSessionId || exoPlayer != player) return;
+                        if (playbackState == Player.STATE_READY && pendingPlayCall == call) {
+                            pendingPlayCall = null;
+                            long rawDur = player.getDuration();
+                            double durSec = rawDur != C.TIME_UNSET && rawDur > 0 ? rawDur / 1000.0 : 0.0;
+                            JSObject res = buildAudioTracksResult();
+                            res.put("duration", durSec);
+                            res.put("videoWidth", videoWidth);
+                            res.put("videoHeight", videoHeight);
+                            call.resolve(res);
+                        } else if (playbackState == Player.STATE_ENDED) {
+                            JSObject evt = new JSObject();
+                            evt.put("type", "ended");
+                            notifyListeners("nativePlayerEvent", evt);
                         }
                     }
 
-                    player.start();
-
-                    JSObject res = buildAudioTracksResult();
-                    res.put("duration", player.getDuration() / 1000.0);
-                    res.put("videoWidth", videoWidth);
-                    res.put("videoHeight", videoHeight);
-                    call.resolve(res);
-                });
-
-                mp.setOnCompletionListener(player -> {
-                    if (mySession != playSessionId || mediaPlayer != player) return;
-                    JSObject evt = new JSObject();
-                    evt.put("type", "ended");
-                    notifyListeners("nativePlayerEvent", evt);
-                });
-
-                mp.setOnErrorListener((player, what, extra) -> {
-                    if (mySession != playSessionId || mediaPlayer != player) {
-                        try {
-                            player.release();
-                        } catch (Exception ignored) {}
-                        return true;
+                    @Override
+                    public void onPlayerError(PlaybackException error) {
+                        if (mySession != playSessionId || exoPlayer != player) return;
+                        JSObject evt = new JSObject();
+                        evt.put("type", "error");
+                        evt.put("what", error.errorCode);
+                        notifyListeners("nativePlayerEvent", evt);
+                        if (pendingPlayCall == call) {
+                            pendingPlayCall = null;
+                            call.reject("ExoPlayer error: " + error.getMessage());
+                        }
                     }
-                    JSObject evt = new JSObject();
-                    evt.put("type", "error");
-                    evt.put("what", what);
-                    evt.put("extra", extra);
-                    notifyListeners("nativePlayerEvent", evt);
-                    try {
-                        call.reject("MediaPlayer error: " + what + "/" + extra);
-                    } catch (Exception ignored) {}
-                    return true;
                 });
 
-                mp.prepareAsync();
+                Uri mediaUri = (source.startsWith("http://") || source.startsWith("https://") || source.startsWith("content://"))
+                    ? Uri.parse(source)
+                    : Uri.fromFile(new File(source));
+                MediaItem item = MediaItem.fromUri(mediaUri);
+                player.setMediaItem(item);
+                if (startTimeSec > 0) {
+                    player.seekTo((long) (startTimeSec * 1000));
+                }
+                player.setPlayWhenReady(true);
+                player.prepare();
             } catch (Exception e) {
+                pendingPlayCall = null;
                 call.reject("Failed to open video: " + e.getMessage());
             }
         });
@@ -636,11 +693,7 @@ public class MediaScannerPlugin extends Plugin {
     @PluginMethod
     public void nativePause(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            try {
-                if (mediaPlayer != null && mediaPlayer.isPlaying()) {
-                    mediaPlayer.pause();
-                }
-            } catch (Exception ignored) {}
+            if (exoPlayer != null) exoPlayer.pause();
             call.resolve();
         });
     }
@@ -648,11 +701,7 @@ public class MediaScannerPlugin extends Plugin {
     @PluginMethod
     public void nativeResume(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            try {
-                if (mediaPlayer != null && !mediaPlayer.isPlaying()) {
-                    mediaPlayer.start();
-                }
-            } catch (Exception ignored) {}
+            if (exoPlayer != null) exoPlayer.play();
             call.resolve();
         });
     }
@@ -661,16 +710,9 @@ public class MediaScannerPlugin extends Plugin {
     public void nativeSeek(PluginCall call) {
         double timeSec = call.getDouble("time", 0.0);
         getActivity().runOnUiThread(() -> {
-            try {
-                if (mediaPlayer != null) {
-                    int ms = Math.max(0, (int) (timeSec * 1000));
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        mediaPlayer.seekTo(ms, MediaPlayer.SEEK_CLOSEST);
-                    } else {
-                        mediaPlayer.seekTo(ms);
-                    }
-                }
-            } catch (Exception ignored) {}
+            if (exoPlayer != null) {
+                exoPlayer.seekTo(Math.max(0L, (long) (timeSec * 1000)));
+            }
             call.resolve();
         });
     }
@@ -679,13 +721,9 @@ public class MediaScannerPlugin extends Plugin {
     public void nativeSetSpeed(PluginCall call) {
         double speed = call.getDouble("speed", 1.0);
         getActivity().runOnUiThread(() -> {
-            try {
-                if (mediaPlayer != null) {
-                    PlaybackParams params = mediaPlayer.getPlaybackParams();
-                    params.setSpeed((float) speed);
-                    mediaPlayer.setPlaybackParams(params);
-                }
-            } catch (Exception ignored) {}
+            if (exoPlayer != null) {
+                exoPlayer.setPlaybackParameters(new PlaybackParameters((float) speed));
+            }
             call.resolve();
         });
     }
@@ -695,11 +733,9 @@ public class MediaScannerPlugin extends Plugin {
         double vol = call.getDouble("volume", 1.0);
         float v = (float) Math.max(0.0, Math.min(1.0, vol));
         getActivity().runOnUiThread(() -> {
-            try {
-                if (mediaPlayer != null) {
-                    mediaPlayer.setVolume(v, v);
-                }
-            } catch (Exception ignored) {}
+            if (exoPlayer != null) {
+                exoPlayer.setVolume(v);
+            }
             call.resolve();
         });
     }
@@ -708,11 +744,9 @@ public class MediaScannerPlugin extends Plugin {
     public void nativeSetLooping(PluginCall call) {
         boolean looping = Boolean.TRUE.equals(call.getBoolean("looping", false));
         getActivity().runOnUiThread(() -> {
-            try {
-                if (mediaPlayer != null) {
-                    mediaPlayer.setLooping(looping);
-                }
-            } catch (Exception ignored) {}
+            if (exoPlayer != null) {
+                exoPlayer.setRepeatMode(looping ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+            }
             call.resolve();
         });
     }
@@ -729,24 +763,61 @@ public class MediaScannerPlugin extends Plugin {
 
     @PluginMethod
     public void nativeGetAudioTracks(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
-            call.resolve(buildAudioTracksResult());
-        });
+        getActivity().runOnUiThread(() -> call.resolve(buildAudioTracksResult()));
     }
 
     @PluginMethod
     public void nativeSelectAudioTrack(PluginCall call) {
         int index = call.getInt("index", -1);
         getActivity().runOnUiThread(() -> {
-            try {
-                if (mediaPlayer != null && index >= 0) {
-                    mediaPlayer.selectTrack(index);
-                }
-            } catch (Exception e) {
-                call.reject("Failed to switch audio track: " + e.getMessage());
-                return;
+            if (exoPlayer != null && index >= 0 && index < audioTrackEntries.size()) {
+                TrackEntry entry = audioTrackEntries.get(index);
+                exoPlayer.setTrackSelectionParameters(
+                    exoPlayer.getTrackSelectionParameters()
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                        .setOverrideForType(new TrackSelectionOverride(entry.group, entry.trackIndex))
+                        .build()
+                );
             }
             call.resolve(buildAudioTracksResult());
+        });
+    }
+
+    @PluginMethod
+    public void nativeGetSubtitleTracks(PluginCall call) {
+        getActivity().runOnUiThread(() -> call.resolve(buildSubtitleTracksResult()));
+    }
+
+    @PluginMethod
+    public void nativeSelectSubtitleTrack(PluginCall call) {
+        int index = call.getInt("index", -1);
+        getActivity().runOnUiThread(() -> {
+            if (exoPlayer != null) {
+                if (index < 0) {
+                    exoPlayer.setTrackSelectionParameters(
+                        exoPlayer.getTrackSelectionParameters()
+                            .buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            .build()
+                    );
+                    JSObject evt = new JSObject();
+                    evt.put("type", "subtitle");
+                    evt.put("text", "");
+                    notifyListeners("nativePlayerEvent", evt);
+                } else if (index < subtitleTrackEntries.size()) {
+                    TrackEntry entry = subtitleTrackEntries.get(index);
+                    exoPlayer.setTrackSelectionParameters(
+                        exoPlayer.getTrackSelectionParameters()
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(new TrackSelectionOverride(entry.group, entry.trackIndex))
+                            .build()
+                    );
+                }
+            }
+            call.resolve(buildSubtitleTracksResult());
         });
     }
 
@@ -754,18 +825,15 @@ public class MediaScannerPlugin extends Plugin {
     public void nativeGetState(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             JSObject res = new JSObject();
-            if (mediaPlayer != null) {
-                try {
-                    res.put("currentTime", mediaPlayer.getCurrentPosition() / 1000.0);
-                    res.put("duration", mediaPlayer.getDuration() / 1000.0);
-                    res.put("isPlaying", mediaPlayer.isPlaying());
-                    res.put("videoWidth", videoWidth);
-                    res.put("videoHeight", videoHeight);
-                } catch (Exception e) {
-                    res.put("currentTime", 0);
-                    res.put("duration", 0);
-                    res.put("isPlaying", false);
-                }
+            if (exoPlayer != null) {
+                long rawDur = exoPlayer.getDuration();
+                double durSec = rawDur != C.TIME_UNSET && rawDur > 0 ? rawDur / 1000.0 : 0.0;
+                double curSec = Math.max(0L, exoPlayer.getCurrentPosition()) / 1000.0;
+                res.put("currentTime", curSec);
+                res.put("duration", durSec);
+                res.put("isPlaying", exoPlayer.isPlaying());
+                res.put("videoWidth", videoWidth);
+                res.put("videoHeight", videoHeight);
             } else {
                 res.put("currentTime", 0);
                 res.put("duration", 0);
@@ -788,72 +856,6 @@ public class MediaScannerPlugin extends Plugin {
                 webView.setBackgroundColor(Color.parseColor("#0b0e11"));
             }
             call.resolve();
-        });
-    }
-
-    private JSObject buildSubtitleTracksResult() {
-        JSArray tracks = new JSArray();
-        if (mediaPlayer != null) {
-            try {
-                MediaPlayer.TrackInfo[] infos = mediaPlayer.getTrackInfo();
-                int subCounter = 0;
-                for (int i = 0; i < infos.length; i++) {
-                    int type = infos[i].getTrackType();
-                    if (type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT
-                        || type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE) {
-                        subCounter++;
-                        String lang = infos[i].getLanguage();
-                        String langDisplay = (lang == null || lang.isEmpty() || "und".equalsIgnoreCase(lang))
-                            ? "Subtitle " + subCounter
-                            : new Locale(lang).getDisplayLanguage();
-                        if (langDisplay == null || langDisplay.isEmpty()) langDisplay = lang;
-                        JSObject obj = new JSObject();
-                        obj.put("index", i);
-                        obj.put("language", lang != null ? lang : "und");
-                        obj.put("label", "Track " + subCounter + " (" + langDisplay + ")");
-                        tracks.put(obj);
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-        JSObject res = new JSObject();
-        res.put("tracks", tracks);
-        res.put("selectedIndex", selectedSubtitleTrackIndex);
-        return res;
-    }
-
-    @PluginMethod
-    public void nativeGetSubtitleTracks(PluginCall call) {
-        getActivity().runOnUiThread(() -> call.resolve(buildSubtitleTracksResult()));
-    }
-
-    @PluginMethod
-    public void nativeSelectSubtitleTrack(PluginCall call) {
-        int index = call.getInt("index", -1);
-        getActivity().runOnUiThread(() -> {
-            try {
-                if (mediaPlayer != null) {
-                    if (selectedSubtitleTrackIndex >= 0 && selectedSubtitleTrackIndex != index) {
-                        try {
-                            mediaPlayer.deselectTrack(selectedSubtitleTrackIndex);
-                        } catch (Exception ignored) {}
-                    }
-                    if (index >= 0) {
-                        mediaPlayer.selectTrack(index);
-                        selectedSubtitleTrackIndex = index;
-                    } else {
-                        selectedSubtitleTrackIndex = -1;
-                        JSObject evt = new JSObject();
-                        evt.put("type", "subtitle");
-                        evt.put("text", "");
-                        notifyListeners("nativePlayerEvent", evt);
-                    }
-                }
-            } catch (Exception e) {
-                call.reject("Failed to switch subtitle track: " + e.getMessage());
-                return;
-            }
-            call.resolve(buildSubtitleTracksResult());
         });
     }
 

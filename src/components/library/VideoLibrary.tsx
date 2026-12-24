@@ -332,20 +332,30 @@ export const VideoLibrary: React.FC<{
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const resumeLastPlayed = () => {
-    if (!lastPlayed) return;
-    // Try to find matching video & its folder queue in currently loaded folders
-    for (const folder of folders) {
-      const match = folder.videos.find((v) => v.name === lastPlayed.name);
-      if (match && match.url) {
-        onSelect(match, folder.videos);
+    if (lastPlayed) {
+      // Try to find matching video & its folder queue in currently loaded folders
+      for (const folder of folders) {
+        const match = folder.videos.find(
+          (v) => (lastPlayed.path && v.path === lastPlayed.path) || v.name === lastPlayed.name
+        );
+        if (match && match.url) {
+          onSelect(match, folder.videos);
+          return;
+        }
+      }
+      if (lastPlayed.url || lastPlayed.path) {
+        onSelect(lastPlayed);
         return;
       }
     }
-    if (lastPlayed.url) {
-      onSelect(lastPlayed);
-      return;
+    // Fallback: play first available video in selected folder or any folder
+    if (selectedFolder) {
+      const firstInFolder = selectedFolder.videos.find((v) => v.url);
+      if (firstInFolder) {
+        onSelect(firstInFolder, selectedFolder.videos);
+        return;
+      }
     }
-    // Fallback: play first available video if any
     for (const folder of folders) {
       const first = folder.videos.find((v) => v.url);
       if (first) {
@@ -611,11 +621,12 @@ export const VideoLibrary: React.FC<{
               renderVideoItem(v, sortVideos(selectedFolder.videos))
             )}
           </div>
-          {selectedFolder.videos.length > 0 && (
+          {(selectedFolder.videos.length > 0 || lastPlayed) && (
             <button
-              onClick={() => onSelect(selectedFolder.videos[0], selectedFolder.videos)}
+              onClick={resumeLastPlayed}
               className="fixed bottom-5 right-5 z-30 bg-blue-600 hover:bg-blue-500 text-white rounded-full p-4 shadow-xl transition"
-              title="Play All"
+              title={lastPlayed ? 'Resume Recent Video' : 'Play First Video'}
+              aria-label={lastPlayed ? 'Resume Recent Video' : 'Play First Video'}
             >
               <Play className="w-6 h-6 fill-white" />
             </button>
