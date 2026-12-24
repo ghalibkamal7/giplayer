@@ -707,7 +707,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         >
           <button
             onClick={handleBackClick}
-            className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+            className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
             aria-label="Back"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -719,21 +719,21 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
                 setMoreInitialModal('audio');
                 setShowMore(true);
               }}
-              className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+              className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
               title="Audio Track"
             >
               <Volume2 className="w-4 h-4" />
             </button>
             <button
               onClick={toggleSubtitlesQuick}
-              className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+              className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
               title="Subtitles"
             >
               <Languages className="w-4 h-4" />
             </button>
             <button
               onClick={handleRotate}
-              className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+              className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
               title="Rotate Screen"
             >
               <RotateCcw className="w-4 h-4" />
@@ -764,7 +764,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
                 setMoreInitialModal(null);
                 setShowMore(true);
               }}
-              className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+              className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
               title="More Options"
             >
               <MoreVertical className="w-4 h-4" />
@@ -816,12 +816,12 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       {/* Buffering / 2x Speed / Gesture HUD */}
       {isBuffering && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
-          <Loader2 className="w-10 h-10 text-blue-400 animate-spin" />
+          <Loader2 className="w-10 h-10 text-emerald-400 animate-spin" />
         </div>
       )}
 
       {tempFast && (
-        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-blue-600/90 text-xs font-semibold">
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-emerald-600/90 text-xs font-semibold">
           2× Speed
         </div>
       )}
@@ -829,7 +829,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       {gestureHud && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 px-4 py-2.5 rounded-2xl bg-black/80 border border-white/20 flex items-center gap-2 text-sm font-medium pointer-events-none">
           {gestureHud.type === 'brightness' && <Sun className="w-4 h-4 text-yellow-400" />}
-          {gestureHud.type === 'volume' && <Volume2 className="w-4 h-4 text-blue-400" />}
+          {gestureHud.type === 'volume' && <Volume2 className="w-4 h-4 text-emerald-400" />}
           <span>{gestureHud.value}</span>
         </div>
       )}
@@ -863,7 +863,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
           onClick={() => setLocked(false)}
           onTouchStart={(e) => e.stopPropagation()}
           onTouchEnd={(e) => e.stopPropagation()}
-          className="absolute bottom-6 left-6 z-30 p-3 rounded-full bg-gray-900/90 border border-blue-500 text-blue-400 shadow-lg"
+          className="absolute bottom-6 left-6 z-30 p-3 rounded-full bg-gray-900/90 border border-emerald-500 text-emerald-400 shadow-lg"
           aria-label="Unlock controls"
         >
           <Lock className="w-5 h-5" />
@@ -897,7 +897,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
                   videoRef.current.currentTime = value;
                 }
               }}
-              className="flex-1 accent-blue-500 h-1.5 cursor-pointer"
+              className="flex-1 accent-emerald-500 h-1.5 cursor-pointer"
               aria-label="Seek bar"
             />
             <span className="text-xs font-mono text-gray-200 w-11 text-right">
@@ -908,7 +908,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
           <div className="flex items-center justify-between">
             <button
               onClick={() => setLocked(true)}
-              className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+              className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
               title="Lock Controls"
             >
               <Unlock className="w-4 h-4" />
@@ -917,21 +917,21 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
             <div className="flex items-center gap-4">
               <button
                 onClick={onPrev || (() => seek(-10))}
-                className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+                className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
                 title="Previous"
               >
                 <SkipBack className="w-5 h-5" />
               </button>
               <button
                 onClick={togglePlay}
-                className="p-3 rounded-full border-2 border-blue-400 bg-blue-600/20 hover:bg-blue-600/40 text-white transition"
+                className="p-3 rounded-full border-2 border-emerald-400 bg-emerald-600/20 hover:bg-emerald-600/40 text-white transition"
                 title={isPlaying ? 'Pause' : 'Play'}
               >
                 {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
               </button>
               <button
                 onClick={onNext || (() => seek(10))}
-                className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+                className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
                 title="Next"
               >
                 <SkipForward className="w-5 h-5" />
@@ -951,14 +951,14 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
                   setGestureHud({ type: 'seek', value: mode.label });
                   window.setTimeout(() => setGestureHud(null), 800);
                 }}
-                className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+                className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
                 title="Aspect Ratio"
               >
                 <Layout className="w-4 h-4" />
               </button>
               <button
                 onClick={toggleFullscreen}
-                className="p-2 rounded-full border border-white/25 hover:border-blue-400 hover:text-blue-400 transition"
+                className="p-2 rounded-full border border-white/25 hover:border-emerald-400 hover:text-emerald-400 transition"
                 title="Fullscreen"
               >
                 {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}

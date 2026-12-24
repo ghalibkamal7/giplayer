@@ -412,7 +412,7 @@ export const VideoLibrary: React.FC<{
               gridView ? 'w-full h-24 mb-2' : 'w-20 h-12 shrink-0'
             } bg-gray-900 rounded-lg flex items-center justify-center`}
           >
-            <Play className="w-6 h-6 text-blue-400" />
+            <Play className="w-6 h-6 text-emerald-400" />
           </div>
         )}
         <div className="min-w-0 w-full flex-1">
@@ -420,7 +420,7 @@ export const VideoLibrary: React.FC<{
             {video.name}
           </p>
           {video.lastModified && Date.now() - video.lastModified < 24 * 60 * 60 * 1000 && (
-            <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-semibold bg-blue-600/30 text-blue-300 rounded">
+            <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-600/30 text-emerald-300 rounded">
               NEW
             </span>
           )}
@@ -434,7 +434,7 @@ export const VideoLibrary: React.FC<{
       {/* Header quick-access */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center">
+          <div className="w-8 h-8 rounded-full bg-emerald-600 flex items-center justify-center">
             <Play className="w-4 h-4 fill-white text-white ml-0.5" />
           </div>
           <h1 className="text-xl font-bold tracking-tight">GIPlayer</h1>
@@ -444,8 +444,8 @@ export const VideoLibrary: React.FC<{
             onClick={() => setMusicOnly((prev) => !prev)}
             className={`p-2 rounded-full border transition ${
               musicOnly
-                ? 'border-blue-500 text-blue-400 bg-blue-500/15'
-                : 'border-gray-700 hover:border-blue-400'
+                ? 'border-emerald-500 text-emerald-400 bg-emerald-500/15'
+                : 'border-gray-700 hover:border-emerald-400'
             }`}
             title="Music Filter"
           >
@@ -459,14 +459,14 @@ export const VideoLibrary: React.FC<{
                   : 'Web browsers only allow access to folders you explicitly pick.'
               )
             }
-            className="p-2 rounded-full border border-gray-700 hover:border-blue-400 transition"
+            className="p-2 rounded-full border border-gray-700 hover:border-emerald-400 transition"
             title="Privacy & Permissions"
           >
             <Shield className="w-4 h-4" />
           </button>
           <button
             onClick={handleQuickShare}
-            className="p-2 rounded-full border border-gray-700 hover:border-blue-400 transition"
+            className="p-2 rounded-full border border-gray-700 hover:border-emerald-400 transition"
             title="GIPlayer Share"
           >
             <Share2 className="w-4 h-4" />
@@ -477,7 +477,7 @@ export const VideoLibrary: React.FC<{
               const count = saved ? JSON.parse(saved).length : 0;
               setInfoBanner(`Saved playlists: ${count}. Open any video → More Options → Playlists to manage.`);
             }}
-            className="p-2 rounded-full border border-gray-700 hover:border-blue-400 transition"
+            className="p-2 rounded-full border border-gray-700 hover:border-emerald-400 transition"
             title="Video Playlists"
           >
             <Video className="w-4 h-4" />
@@ -486,7 +486,7 @@ export const VideoLibrary: React.FC<{
             <a
               href="/GIPlayer.apk"
               download="GIPlayer.apk"
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white transition"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition"
               title="Download Android APK"
             >
               <Download className="w-3.5 h-3.5" />
@@ -497,9 +497,9 @@ export const VideoLibrary: React.FC<{
       </div>
 
       {infoBanner && (
-        <div className="mb-4 px-3 py-2 rounded-xl bg-blue-600/20 border border-blue-500/40 text-xs text-blue-200 flex items-center justify-between">
+        <div className="mb-4 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-xs text-emerald-200 flex items-center justify-between">
           <span>{infoBanner}</span>
-          <button onClick={() => setInfoBanner(null)} className="ml-2 text-blue-300 font-bold">
+          <button onClick={() => setInfoBanner(null)} className="ml-2 text-emerald-300 font-bold">
             ×
           </button>
         </div>
@@ -508,7 +508,7 @@ export const VideoLibrary: React.FC<{
       {/* Native Android All Files Access prompt matching MX Player Pro */}
       {isNativeAndroid() && nativePermissionMissing && (
         <div className="mb-6 p-5 rounded-2xl bg-[#1a1d24] border border-gray-800 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-full bg-blue-600 flex items-center justify-center">
+          <div className="w-14 h-14 mx-auto rounded-full bg-emerald-600 flex items-center justify-center">
             <HardDrive className="w-7 h-7 text-white" />
           </div>
           <div>
@@ -519,7 +519,7 @@ export const VideoLibrary: React.FC<{
           </div>
           <button
             onClick={() => requestAllFilesPermission()}
-            className="px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-sm font-medium transition"
+            className="px-5 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-sm font-medium transition"
           >
             Allow access to manage all files
           </button>
@@ -531,7 +531,7 @@ export const VideoLibrary: React.FC<{
         {selectedFolder && (
           <button
             onClick={handleBack}
-            className="p-2 rounded-full border border-gray-700 hover:border-blue-400"
+            className="p-2 rounded-full border border-gray-700 hover:border-emerald-400"
             aria-label="Back to folders"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -547,7 +547,7 @@ export const VideoLibrary: React.FC<{
             <span>{isScanning ? 'Scanning...' : 'Refresh'}</span>
           </button>
         ) : (
-          <label className="flex items-center gap-2 cursor-pointer bg-blue-600 hover:bg-blue-500 px-3 py-2 rounded-xl text-sm font-medium transition">
+          <label className="flex items-center gap-2 cursor-pointer bg-emerald-600 hover:bg-emerald-500 px-3 py-2 rounded-xl text-sm font-medium transition">
             <FolderOpen className="w-4 h-4" />
             <span>Select Folder</span>
             {/* @ts-ignore */}
@@ -562,7 +562,7 @@ export const VideoLibrary: React.FC<{
             placeholder="Search videos & folders..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-xl bg-gray-800 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="w-full pl-9 pr-3 py-2 rounded-xl bg-gray-800 text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500"
           />
         </div>
 
@@ -577,7 +577,7 @@ export const VideoLibrary: React.FC<{
 
         <button
           onClick={() => setGridView(!gridView)}
-          className="p-2 rounded-xl bg-gray-800 border border-gray-700 hover:border-blue-400"
+          className="p-2 rounded-xl bg-gray-800 border border-gray-700 hover:border-emerald-400"
           aria-label="Toggle grid or list view"
         >
           {gridView ? <List className="w-4 h-4" /> : <Grid className="w-4 h-4" />}
@@ -588,21 +588,21 @@ export const VideoLibrary: React.FC<{
       {!selectedFolder && lastPlayed && (
         <button
           onClick={resumeLastPlayed}
-          className="w-full mb-4 flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-blue-600/20 to-gray-800/80 border border-blue-500/30 hover:border-blue-400 transition text-left overflow-hidden"
+          className="w-full mb-4 flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-emerald-600/20 to-gray-800/80 border border-emerald-500/30 hover:border-emerald-400 transition text-left overflow-hidden"
         >
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-full bg-emerald-600 flex items-center justify-center shrink-0">
               <Play className="w-4 h-4 fill-white text-white ml-0.5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] uppercase tracking-wider text-blue-400 font-semibold">
+              <p className="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold">
                 Recently Played
               </p>
               <p className="text-sm font-medium text-white truncate">{lastPlayed.name}</p>
             </div>
           </div>
           {savedLastTime > 0 && (
-            <span className="text-xs font-mono text-blue-300 shrink-0">
+            <span className="text-xs font-mono text-emerald-300 shrink-0">
               {formatTimeShort(savedLastTime)}
             </span>
           )}
@@ -613,7 +613,7 @@ export const VideoLibrary: React.FC<{
       {selectedFolder ? (
         <div className="w-full min-w-0">
           <h2 className="text-lg font-semibold mb-3 flex items-center gap-2 min-w-0">
-            <FolderOpen className="w-5 h-5 text-blue-400 shrink-0" />
+            <FolderOpen className="w-5 h-5 text-emerald-400 shrink-0" />
             <span className="truncate">{selectedFolder.name} ({selectedFolder.videos.length})</span>
           </h2>
           <div className={gridView ? 'grid grid-cols-2 md:grid-cols-4 gap-3 w-full max-w-full overflow-hidden' : 'space-y-2 w-full max-w-full overflow-hidden'}>
@@ -624,7 +624,7 @@ export const VideoLibrary: React.FC<{
           {(selectedFolder.videos.length > 0 || lastPlayed) && (
             <button
               onClick={resumeLastPlayed}
-              className="fixed bottom-5 right-5 z-30 bg-blue-600 hover:bg-blue-500 text-white rounded-full p-4 shadow-xl transition"
+              className="fixed bottom-5 right-5 z-30 bg-emerald-600 hover:bg-emerald-500 text-white rounded-full p-4 shadow-xl transition"
               title={lastPlayed ? 'Resume Recent Video' : 'Play First Video'}
               aria-label={lastPlayed ? 'Resume Recent Video' : 'Play First Video'}
             >
@@ -647,8 +647,8 @@ export const VideoLibrary: React.FC<{
               className="w-full min-w-0 overflow-hidden flex items-center justify-between p-3.5 rounded-2xl bg-[#1a1d24] hover:bg-gray-800 border border-gray-800 transition text-left"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="w-11 h-11 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center shrink-0">
-                  <FolderOpen className="w-5 h-5 text-blue-400" />
+                <div className="w-11 h-11 rounded-xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                  <FolderOpen className="w-5 h-5 text-emerald-400" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-sm truncate">{folder.name}</p>
@@ -658,7 +658,7 @@ export const VideoLibrary: React.FC<{
               {folder.videos.some(
                 (v) => v.lastModified && Date.now() - v.lastModified < 24 * 60 * 60 * 1000
               ) && (
-                <span className="px-2 py-0.5 text-[10px] font-semibold bg-blue-600/30 text-blue-300 rounded-full shrink-0">
+                <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-600/30 text-emerald-300 rounded-full shrink-0">
                   NEW
                 </span>
               )}
@@ -671,7 +671,7 @@ export const VideoLibrary: React.FC<{
       {!selectedFolder && (lastPlayed || folders.length > 0) && (
         <button
           onClick={resumeLastPlayed}
-          className="fixed bottom-5 right-5 z-30 bg-blue-600 hover:bg-blue-500 text-white rounded-full p-4 shadow-xl transition"
+          className="fixed bottom-5 right-5 z-30 bg-emerald-600 hover:bg-emerald-500 text-white rounded-full p-4 shadow-xl transition"
           title="Resume Recent Video"
           aria-label="Resume Recent Video"
         >

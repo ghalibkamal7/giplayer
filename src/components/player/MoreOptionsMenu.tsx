@@ -159,13 +159,13 @@ export default function MoreOptionsMenu({
                   onClick={() => selectNativeTrack(t.index)}
                   className={`w-full text-left px-3 py-2.5 rounded-lg border transition flex items-center justify-between ${
                     nativeSelected === t.index
-                      ? 'border-blue-500 bg-blue-500/20 text-white'
+                      ? 'border-emerald-500 bg-emerald-500/20 text-white'
                       : 'border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700'
                   }`}
                 >
                   <span className="text-sm font-medium">{t.label}</span>
                   {nativeSelected === t.index && (
-                    <span className="text-xs text-blue-400 font-semibold">Active</span>
+                    <span className="text-xs text-emerald-400 font-semibold">Active</span>
                   )}
                 </button>
               ))}
@@ -181,7 +181,7 @@ export default function MoreOptionsMenu({
                 onClick={() => selectHtmlTrack(idx)}
                 className={`w-full text-left px-3 py-2 rounded-lg border transition ${
                   selectedIdx === idx
-                    ? 'border-blue-500 bg-blue-500/20 text-white'
+                    ? 'border-emerald-500 bg-emerald-500/20 text-white'
                     : 'border-gray-700 bg-gray-800 text-gray-300'
                 }`}
               >
@@ -350,7 +350,7 @@ export default function MoreOptionsMenu({
             <button
               onClick={toggleSubtitles}
               className={`px-3 py-1 rounded-full text-xs font-medium ${
-                subEnabled ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300'
+                subEnabled ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-300'
               }`}
             >
               {subEnabled ? 'ON' : 'OFF'}
@@ -364,12 +364,12 @@ export default function MoreOptionsMenu({
                 onClick={() => selectEmbeddedTrack(-1)}
                 className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition flex items-center justify-between ${
                   selectedEmbedded < 0
-                    ? 'border-blue-500 bg-blue-500/20 text-white'
+                    ? 'border-emerald-500 bg-emerald-500/20 text-white'
                     : 'border-gray-700 bg-gray-800 text-gray-300'
                 }`}
               >
                 <span>Off</span>
-                {selectedEmbedded < 0 && <span className="text-xs text-blue-400">Active</span>}
+                {selectedEmbedded < 0 && <span className="text-xs text-emerald-400">Active</span>}
               </button>
               {embeddedTracks.map((t) => (
                 <button
@@ -377,13 +377,13 @@ export default function MoreOptionsMenu({
                   onClick={() => selectEmbeddedTrack(t.index)}
                   className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition flex items-center justify-between ${
                     selectedEmbedded === t.index
-                      ? 'border-blue-500 bg-blue-500/20 text-white'
+                      ? 'border-emerald-500 bg-emerald-500/20 text-white'
                       : 'border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700'
                   }`}
                 >
                   <span>{t.label}</span>
                   {selectedEmbedded === t.index && (
-                    <span className="text-xs text-blue-400">Active</span>
+                    <span className="text-xs text-emerald-400">Active</span>
                   )}
                 </button>
               ))}
@@ -412,7 +412,7 @@ export default function MoreOptionsMenu({
               accept=".srt,.vtt"
               ref={fileInputRef}
               onChange={handleSubtitleFile}
-              className="w-full text-sm text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:bg-blue-600 file:text-white"
+              className="w-full text-sm text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:bg-emerald-600 file:text-white"
             />
           </div>
           <div>
@@ -423,10 +423,10 @@ export default function MoreOptionsMenu({
               max={32}
               value={fontSize}
               onChange={(e) => updateFontSize(e.target.value)}
-              className="w-full accent-blue-500"
+              className="w-full accent-emerald-500"
             />
           </div>
-          {status && <p className="text-xs text-blue-400">{status}</p>}
+          {status && <p className="text-xs text-emerald-400">{status}</p>}
         </div>
       </ModalShell>
     );
@@ -492,7 +492,7 @@ export default function MoreOptionsMenu({
               onClick={() => applyRatio(r.id)}
               className={`p-2.5 rounded-lg border text-sm transition ${
                 activeRatio === r.id
-                  ? 'border-blue-500 bg-blue-600/20 text-white'
+                  ? 'border-emerald-500 bg-emerald-600/20 text-white'
                   : 'border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700'
               }`}
             >
@@ -554,7 +554,7 @@ export default function MoreOptionsMenu({
               step={0.05}
               value={brightness}
               onChange={(e) => setBrightness(parseFloat(e.target.value))}
-              className="w-full accent-blue-500"
+              className="w-full accent-emerald-500"
             />
           </div>
           <div className="flex items-center justify-between">
@@ -562,13 +562,13 @@ export default function MoreOptionsMenu({
             <button
               onClick={toggleWake}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
-                wakeLock ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-200'
+                wakeLock ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-200'
               }`}
             >
               {wakeLock ? 'Enabled' : 'Enable'}
             </button>
           </div>
-          {wakeMsg && <p className="text-xs text-blue-400">{wakeMsg}</p>}
+          {wakeMsg && <p className="text-xs text-emerald-400">{wakeMsg}</p>}
         </div>
       </ModalShell>
     );
@@ -636,7 +636,7 @@ export default function MoreOptionsMenu({
             />
             <button
               onClick={addPlaylist}
-              className="px-3 py-1.5 bg-blue-600 rounded text-sm font-medium"
+              className="px-3 py-1.5 bg-emerald-600 rounded text-sm font-medium"
             >
               Create
             </button>
@@ -657,7 +657,7 @@ export default function MoreOptionsMenu({
                       />
                       <button
                         onClick={() => renamePlaylist(pl.id)}
-                        className="px-2 py-1 bg-blue-600 rounded text-xs"
+                        className="px-2 py-1 bg-emerald-600 rounded text-xs"
                       >
                         Save
                       </button>
@@ -670,7 +670,7 @@ export default function MoreOptionsMenu({
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => addCurrentVideo(pl.id)}
-                      className="px-2 py-1 bg-blue-600/30 text-blue-300 rounded text-xs"
+                      className="px-2 py-1 bg-emerald-600/30 text-emerald-300 rounded text-xs"
                     >
                       + Current
                     </button>
@@ -745,7 +745,7 @@ export default function MoreOptionsMenu({
           {error && <p className="text-xs text-red-400">{error}</p>}
           <button
             onClick={applyStream}
-            className="w-full py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-medium"
+            className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-sm font-medium"
           >
             Play Stream
           </button>
@@ -821,11 +821,11 @@ export default function MoreOptionsMenu({
           </p>
           <button
             onClick={handleShare}
-            className="w-full py-2 bg-blue-600 rounded-lg text-sm font-medium"
+            className="w-full py-2 bg-emerald-600 rounded-lg text-sm font-medium"
           >
             Share / Copy Link
           </button>
-          {msg && <p className="text-xs text-blue-400">{msg}</p>}
+          {msg && <p className="text-xs text-emerald-400">{msg}</p>}
         </div>
       </ModalShell>
     );
@@ -900,11 +900,11 @@ export default function MoreOptionsMenu({
             </div>
             <button
               onClick={recordClip}
-              className="w-full py-2 bg-blue-600 rounded-lg text-sm font-medium"
+              className="w-full py-2 bg-emerald-600 rounded-lg text-sm font-medium"
             >
               Export Clip
             </button>
-            {status && <p className="text-xs text-blue-400">{status}</p>}
+            {status && <p className="text-xs text-emerald-400">{status}</p>}
           </div>
         ) : (
           <p className="text-sm text-gray-300">
@@ -976,7 +976,7 @@ export default function MoreOptionsMenu({
             />
             <button
               onClick={addBookmark}
-              className="px-3 py-1.5 bg-blue-600 rounded text-sm font-medium"
+              className="px-3 py-1.5 bg-emerald-600 rounded text-sm font-medium"
             >
               + Save
             </button>
@@ -991,7 +991,7 @@ export default function MoreOptionsMenu({
                 className="flex items-center justify-between p-2 bg-gray-800 rounded-lg text-sm"
               >
                 <div className="truncate">
-                  <span className="text-blue-400 font-mono mr-2">{b.time.toFixed(1)}s</span>
+                  <span className="text-emerald-400 font-mono mr-2">{b.time.toFixed(1)}s</span>
                   <span className="text-gray-300">{b.note || 'Bookmark'}</span>
                 </div>
                 <div className="flex items-center gap-1">
@@ -1066,7 +1066,7 @@ export default function MoreOptionsMenu({
             <button
               onClick={toggleRepeat}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs ${
-                repeat ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300'
+                repeat ? 'bg-emerald-600 text-white' : 'bg-gray-700 text-gray-300'
               }`}
             >
               <Repeat className="w-4 h-4" />
@@ -1085,13 +1085,13 @@ export default function MoreOptionsMenu({
               />
               <button
                 onClick={startTimer}
-                className="px-3 py-1 bg-blue-600 rounded text-xs font-medium"
+                className="px-3 py-1 bg-emerald-600 rounded text-xs font-medium"
               >
                 Start
               </button>
             </div>
           </div>
-          {timerMsg && <p className="text-xs text-blue-400">{timerMsg}</p>}
+          {timerMsg && <p className="text-xs text-emerald-400">{timerMsg}</p>}
         </div>
       </ModalShell>
     );
@@ -1110,7 +1110,7 @@ export default function MoreOptionsMenu({
             <h2 className="text-lg font-semibold">More Options</h2>
             <button
               onClick={onClose}
-              className="p-1.5 rounded-full border border-gray-700 hover:border-blue-500 hover:text-blue-400 transition"
+              className="p-1.5 rounded-full border border-gray-700 hover:border-emerald-500 hover:text-emerald-400 transition"
               aria-label="Close menu"
             >
               <X className="w-4 h-4" />
@@ -1124,7 +1124,7 @@ export default function MoreOptionsMenu({
                 onClick={() => setActiveModal(it.id)}
                 className="flex flex-col items-center gap-2 p-2 rounded-xl hover:bg-gray-800/70 transition group"
               >
-                <span className="w-11 h-11 rounded-full border border-white/40 group-hover:border-blue-400 group-hover:text-blue-400 flex items-center justify-center transition">
+                <span className="w-11 h-11 rounded-full border border-white/40 group-hover:border-emerald-400 group-hover:text-emerald-400 flex items-center justify-center transition">
                   {it.icon}
                 </span>
                 <span className="text-xs text-center text-gray-200">{it.label}</span>
@@ -1141,7 +1141,7 @@ export default function MoreOptionsMenu({
                 aria-label="Toggle Video Display"
               >
                 {videoDisplay ? (
-                  <ToggleRight className="w-7 h-7 text-blue-500" />
+                  <ToggleRight className="w-7 h-7 text-emerald-500" />
                 ) : (
                   <ToggleLeft className="w-7 h-7 text-gray-500" />
                 )}
@@ -1155,7 +1155,7 @@ export default function MoreOptionsMenu({
                 aria-label="Toggle Shortcuts"
               >
                 {shortcutsEnabled ? (
-                  <ToggleRight className="w-7 h-7 text-blue-500" />
+                  <ToggleRight className="w-7 h-7 text-emerald-500" />
                 ) : (
                   <ToggleLeft className="w-7 h-7 text-gray-500" />
                 )}
@@ -1197,7 +1197,7 @@ function ModalShell({
           <h3 className="text-base font-semibold">{title}</h3>
           <button
             onClick={onClose}
-            className="p-1 rounded-full border border-gray-700 hover:border-blue-500"
+            className="p-1 rounded-full border border-gray-700 hover:border-emerald-500"
           >
             <X className="w-4 h-4" />
           </button>
