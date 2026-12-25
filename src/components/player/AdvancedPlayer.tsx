@@ -55,7 +55,9 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   const lastTimeUpdateRef = useRef<number>(0);
   const currentTimeRef = useRef<number>(0);
   const isSeekingRef = useRef<boolean>(false);
+  const seekLockUntilRef = useRef<number>(0);
   const lastSeekCallRef = useRef<number>(0);
+  const lastTouchTimeRef = useRef<number>(0);
   const longPressTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{
     x: number;
@@ -266,7 +268,11 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     const timer = window.setInterval(async () => {
       try {
         const st = await nativePlayer.getState();
-        if (!isSeekingRef.current && typeof st.currentTime === 'number') {
+        if (
+          !isSeekingRef.current &&
+          performance.now() > seekLockUntilRef.current &&
+          typeof st.currentTime === 'number'
+        ) {
           currentTimeRef.current = st.currentTime;
           setCurrentTime(st.currentTime);
         }
@@ -408,27 +414,29 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     scheduleHide();
   }, [scheduleHide, useNativeSurface, isPlaying]);
 
+  const commitSeek = useCallback(
+    (targetSec: number) => {
+      const maxDur = duration > 0 ? duration : videoRef.current?.duration || 999999;
+      const clamped = Math.max(0, Math.min(maxDur, targetSec));
+      currentTimeRef.current = clamped;
+      setCurrentTime(clamped);
+      seekLockUntilRef.current = performance.now() + 900;
+      if (useNativeSurface) {
+        nativePlayer.seek(clamped);
+      } else if (videoRef.current) {
+        videoRef.current.currentTime = clamped;
+      }
+    },
+    [duration, useNativeSurface]
+  );
+
   const seek = useCallback(
     (seconds: number) => {
-      if (useNativeSurface) {
-        const target = Math.max(0, Math.min(duration || 999999, currentTimeRef.current + seconds));
-        nativePlayer.seek(target);
-        currentTimeRef.current = target;
-        setCurrentTime(target);
-        setGestureHud({ type: 'seek', value: `${seconds > 0 ? '+' : ''}${seconds}s` });
-        window.setTimeout(() => setGestureHud(null), 700);
-        return;
-      }
-      const el = videoRef.current;
-      if (!el) return;
-      const target = Math.max(0, Math.min(el.duration || duration, el.currentTime + seconds));
-      el.currentTime = target;
-      currentTimeRef.current = target;
-      setCurrentTime(target);
+      commitSeek(currentTimeRef.current + seconds);
       setGestureHud({ type: 'seek', value: `${seconds > 0 ? '+' : ''}${seconds}s` });
       window.setTimeout(() => setGestureHud(null), 700);
     },
-    [duration, useNativeSurface]
+    [commitSeek]
   );
 
   // Keyboard shortcuts (respects Shortcuts toggle)
@@ -622,15 +630,8 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       touchStartRef.current?.mode === 'seek' &&
       typeof touchStartRef.current.seekTarget === 'number'
     ) {
-      const target = touchStartRef.current.seekTarget;
-      currentTimeRef.current = target;
-      setCurrentTime(target);
+      commitSeek(touchStartRef.current.seekTarget);
       isSeekingRef.current = false;
-      if (useNativeSurface) {
-        nativePlayer.seek(target);
-      } else if (videoRef.current) {
-        videoRef.current.currentTime = target;
-      }
       setGestureHud(null);
       touchStartRef.current = null;
       return;
@@ -650,6 +651,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       return;
     }
 
+    lastTouchTimeRef.current = Date.now();
     const touch = e.changedTouches[0];
     const rect = containerRef.current?.getBoundingClientRect();
     if (touch && rect && touchStartRef.current) {
@@ -662,7 +664,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         if (
           lastTapRef.current &&
           lastTapRef.current.side === side &&
-          now - lastTapRef.current.time < 280
+          now - lastTapRef.current.time < 360
         ) {
           seek(side === 'left' ? -10 : 10);
           lastTapRef.current = null;
@@ -686,6 +688,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
 
   const onDoubleClick = (e: React.MouseEvent) => {
     if (locked) return;
+    if (Date.now() - lastTouchTimeRef.current < 700) return;
     if (isTouchOnControl(e.target)) return;
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -913,8 +916,10 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
               max={duration || 0}
               step={0.1}
               value={currentTime}
+              style={{ touchAction: 'none' }}
               onPointerDown={() => {
                 isSeekingRef.current = true;
+                seekLockUntilRef.current = performance.now() + 5000;
                 if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
               }}
               onChange={(e) => {
@@ -923,8 +928,9 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
                 setCurrentTime(value);
                 const now = performance.now();
                 if (useNativeSurface) {
-                  if (now - lastSeekCallRef.current >= 180) {
+                  if (now - lastSeekCallRef.current >= 150) {
                     lastSeekCallRef.current = now;
+                    seekLockUntilRef.current = now + 900;
                     nativePlayer.seek(value);
                   }
                 } else if (videoRef.current) {
@@ -932,17 +938,21 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
                 }
               }}
               onPointerUp={() => {
-                if (useNativeSurface) {
-                  nativePlayer.seek(currentTimeRef.current);
-                }
+                commitSeek(currentTimeRef.current);
                 isSeekingRef.current = false;
                 scheduleHide();
               }}
               onPointerCancel={() => {
+                commitSeek(currentTimeRef.current);
                 isSeekingRef.current = false;
                 scheduleHide();
               }}
-              className="flex-1 accent-emerald-500 h-1.5 cursor-pointer"
+              onTouchEnd={() => {
+                commitSeek(currentTimeRef.current);
+                isSeekingRef.current = false;
+                scheduleHide();
+              }}
+              className="flex-1 accent-emerald-500 h-2 cursor-pointer"
               aria-label="Seek bar"
             />
             <span className="text-xs font-mono text-gray-200 w-11 text-right">
