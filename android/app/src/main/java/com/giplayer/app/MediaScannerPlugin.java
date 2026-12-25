@@ -45,8 +45,9 @@ import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.extractor.DefaultExtractorsFactory;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -604,10 +605,12 @@ public class MediaScannerPlugin extends Plugin {
 
             try {
                 DefaultTrackSelector trackSelector = new DefaultTrackSelector(getContext());
+                DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
+                    .setConstantBitrateSeekingEnabled(true);
                 ExoPlayer player = new ExoPlayer.Builder(getContext())
                     .setTrackSelector(trackSelector)
+                    .setMediaSourceFactory(new DefaultMediaSourceFactory(getContext(), extractorsFactory))
                     .build();
-                player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
                 exoPlayer = player;
                 player.setVideoSurfaceView(surfaceView);
 

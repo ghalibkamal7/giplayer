@@ -910,51 +910,80 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         >
           <div className="flex items-center gap-3 mb-3">
             <span className="text-xs font-mono text-gray-200 w-11">{formatTime(currentTime)}</span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 0}
-              step={0.1}
-              value={currentTime}
+            <div
+              role="slider"
+              aria-label="Seek bar"
+              aria-valuemin={0}
+              aria-valuemax={duration || 0}
+              aria-valuenow={currentTime}
               style={{ touchAction: 'none' }}
-              onPointerDown={() => {
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (duration <= 0) return;
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
                 isSeekingRef.current = true;
                 seekLockUntilRef.current = performance.now() + 5000;
                 if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                const nextTime = ratio * duration;
+                currentTimeRef.current = nextTime;
+                setCurrentTime(nextTime);
               }}
-              onChange={(e) => {
-                const value = parseFloat(e.target.value);
-                currentTimeRef.current = value;
-                setCurrentTime(value);
+              onPointerMove={(e) => {
+                if (!isSeekingRef.current || duration <= 0) return;
+                e.stopPropagation();
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                const nextTime = ratio * duration;
+                currentTimeRef.current = nextTime;
+                setCurrentTime(nextTime);
                 const now = performance.now();
                 if (useNativeSurface) {
-                  if (now - lastSeekCallRef.current >= 150) {
+                  if (now - lastSeekCallRef.current >= 160) {
                     lastSeekCallRef.current = now;
                     seekLockUntilRef.current = now + 900;
-                    nativePlayer.seek(value);
+                    nativePlayer.seek(nextTime);
                   }
                 } else if (videoRef.current) {
-                  videoRef.current.currentTime = value;
+                  videoRef.current.currentTime = nextTime;
                 }
               }}
-              onPointerUp={() => {
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                if (!isSeekingRef.current) return;
                 commitSeek(currentTimeRef.current);
                 isSeekingRef.current = false;
                 scheduleHide();
               }}
-              onPointerCancel={() => {
+              onPointerCancel={(e) => {
+                e.stopPropagation();
+                if (!isSeekingRef.current) return;
                 commitSeek(currentTimeRef.current);
                 isSeekingRef.current = false;
                 scheduleHide();
               }}
-              onTouchEnd={() => {
-                commitSeek(currentTimeRef.current);
-                isSeekingRef.current = false;
-                scheduleHide();
-              }}
-              className="flex-1 accent-emerald-500 h-2 cursor-pointer"
-              aria-label="Seek bar"
-            />
+              className="relative flex-1 h-8 flex items-center cursor-pointer select-none"
+            >
+              <div className="w-full h-1.5 bg-white/25 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full"
+                  style={{
+                    width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0}%`,
+                  }}
+                />
+              </div>
+              <div
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-emerald-400 border-2 border-white shadow pointer-events-none"
+                style={{
+                  left: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0}%`,
+                }}
+              />
+            </div>
             <span className="text-xs font-mono text-gray-200 w-11 text-right">
               {formatTime(duration)}
             </span>
