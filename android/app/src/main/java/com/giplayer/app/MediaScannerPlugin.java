@@ -95,6 +95,8 @@ public class MediaScannerPlugin extends Plugin {
     private ExoPlayer exoPlayer;
     private PluginCall pendingPlayCall;
     private long playSessionId = 0;
+    private long lastSeekTargetMs = -1;
+    private long lastSeekTimestampMs = 0;
     private String currentAspectMode = "fit";
     private int videoWidth = 0;
     private int videoHeight = 0;
@@ -577,6 +579,8 @@ public class MediaScannerPlugin extends Plugin {
         subtitleTrackEntries.clear();
         videoWidth = 0;
         videoHeight = 0;
+        lastSeekTargetMs = -1;
+        lastSeekTimestampMs = 0;
     }
 
     @PluginMethod
@@ -646,6 +650,18 @@ public class MediaScannerPlugin extends Plugin {
                     }
 
                     @Override
+                    public void onPositionDiscontinuity(
+                        Player.PositionInfo oldPosition,
+                        Player.PositionInfo newPosition,
+                        int reason
+                    ) {
+                        if (mySession != playSessionId || exoPlayer != player) return;
+                        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                            lastSeekTargetMs = -1;
+                        }
+                    }
+
+                    @Override
                     public void onPlaybackStateChanged(int playbackState) {
                         if (mySession != playSessionId || exoPlayer != player) return;
                         if (playbackState == Player.STATE_READY && pendingPlayCall == call) {
@@ -697,7 +713,12 @@ public class MediaScannerPlugin extends Plugin {
 
     @PluginMethod
     public void nativePause(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
             if (exoPlayer != null) exoPlayer.pause();
             call.resolve();
         });
@@ -705,7 +726,12 @@ public class MediaScannerPlugin extends Plugin {
 
     @PluginMethod
     public void nativeResume(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
             if (exoPlayer != null) exoPlayer.play();
             call.resolve();
         });
@@ -713,10 +739,31 @@ public class MediaScannerPlugin extends Plugin {
 
     @PluginMethod
     public void nativeSeek(PluginCall call) {
-        double timeSec = call.getDouble("time", 0.0);
-        getActivity().runOnUiThread(() -> {
+        double timeSec = 0.0;
+        Object rawTime = call.getData().opt("time");
+        if (rawTime instanceof Number) {
+            timeSec = ((Number) rawTime).doubleValue();
+        } else if (rawTime instanceof String) {
+            try {
+                timeSec = Double.parseDouble((String) rawTime);
+            } catch (Exception ignored) {}
+        }
+        final double finalTimeSec = timeSec;
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
             if (exoPlayer != null) {
-                exoPlayer.seekTo(Math.max(0L, (long) (timeSec * 1000)));
+                long targetMs = Math.max(0L, Math.round(finalTimeSec * 1000.0));
+                long durMs = exoPlayer.getDuration();
+                if (durMs != C.TIME_UNSET && durMs > 0) {
+                    targetMs = Math.min(targetMs, durMs);
+                }
+                lastSeekTargetMs = targetMs;
+                lastSeekTimestampMs = System.currentTimeMillis();
+                exoPlayer.seekTo(targetMs);
             }
             call.resolve();
         });
@@ -828,13 +875,31 @@ public class MediaScannerPlugin extends Plugin {
 
     @PluginMethod
     public void nativeGetState(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
+        Activity activity = getActivity();
+        if (activity == null) {
+            JSObject res = new JSObject();
+            res.put("currentTime", 0);
+            res.put("duration", 0);
+            res.put("isPlaying", false);
+            call.resolve(res);
+            return;
+        }
+        activity.runOnUiThread(() -> {
             JSObject res = new JSObject();
             if (exoPlayer != null) {
                 long rawDur = exoPlayer.getDuration();
                 double durSec = rawDur != C.TIME_UNSET && rawDur > 0 ? rawDur / 1000.0 : 0.0;
-                double curSec = Math.max(0L, exoPlayer.getCurrentPosition()) / 1000.0;
-                res.put("currentTime", curSec);
+                long curMs = Math.max(0L, exoPlayer.getCurrentPosition());
+                if (lastSeekTargetMs >= 0 && (System.currentTimeMillis() - lastSeekTimestampMs) < 1200) {
+                    if (Math.abs(curMs - lastSeekTargetMs) > 1500) {
+                        curMs = lastSeekTargetMs;
+                    } else {
+                        lastSeekTargetMs = -1;
+                    }
+                } else {
+                    lastSeekTargetMs = -1;
+                }
+                res.put("currentTime", curMs / 1000.0);
                 res.put("duration", durSec);
                 res.put("isPlaying", exoPlayer.isPlaying());
                 res.put("videoWidth", videoWidth);
