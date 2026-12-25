@@ -54,6 +54,8 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   const hideTimerRef = useRef<number | null>(null);
   const lastTimeUpdateRef = useRef<number>(0);
   const currentTimeRef = useRef<number>(0);
+  const isSeekingRef = useRef<boolean>(false);
+  const lastSeekCallRef = useRef<number>(0);
   const longPressTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{
     x: number;
@@ -264,7 +266,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     const timer = window.setInterval(async () => {
       try {
         const st = await nativePlayer.getState();
-        if (typeof st.currentTime === 'number') {
+        if (!isSeekingRef.current && typeof st.currentTime === 'number') {
           currentTimeRef.current = st.currentTime;
           setCurrentTime(st.currentTime);
         }
@@ -483,7 +485,17 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     }
   };
 
+  const handleCloseMore = useCallback(() => {
+    setShowMore(false);
+    setMoreInitialModal(null);
+  }, []);
+
   const toggleSubtitlesQuick = () => {
+    if (useNativeSurface) {
+      setMoreInitialModal('subtitle');
+      setShowMore(true);
+      return;
+    }
     const el = videoRef.current;
     if (!el || el.textTracks.length === 0) {
       setMoreInitialModal('subtitle');
@@ -556,6 +568,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
         touchStartRef.current.mode = isLeft ? 'brightness' : 'volume';
       } else if (dx > 16 && dx > Math.abs(dy)) {
         touchStartRef.current.mode = 'seek';
+        isSeekingRef.current = true;
       }
     }
 
@@ -612,6 +625,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       const target = touchStartRef.current.seekTarget;
       currentTimeRef.current = target;
       setCurrentTime(target);
+      isSeekingRef.current = false;
       if (useNativeSurface) {
         nativePlayer.seek(target);
       } else if (videoRef.current) {
@@ -621,6 +635,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       touchStartRef.current = null;
       return;
     }
+    isSeekingRef.current = false;
 
     setGestureHud(null);
 
@@ -653,7 +668,16 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
           lastTapRef.current = null;
         } else {
           lastTapRef.current = { time: now, side };
-          setShowControls((prev) => !prev);
+          setShowControls((prev) => {
+            const next = !prev;
+            if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+            if (next && !locked && !showMore) {
+              hideTimerRef.current = window.setTimeout(() => {
+                setShowControls(false);
+              }, 3000);
+            }
+            return next;
+          });
         }
       }
     }
@@ -682,7 +706,9 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       className={`fixed inset-0 w-screen h-[100dvh] ${
         useNativeSurface ? 'bg-transparent' : 'bg-black'
       } text-white flex items-center justify-center select-none overflow-hidden`}
-      onMouseMove={scheduleHide}
+      onPointerMove={(e) => {
+        if (e.pointerType === 'mouse') scheduleHide();
+      }}
       onDoubleClick={onDoubleClick}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
@@ -887,15 +913,34 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
               max={duration || 0}
               step={0.1}
               value={currentTime}
+              onPointerDown={() => {
+                isSeekingRef.current = true;
+                if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+              }}
               onChange={(e) => {
                 const value = parseFloat(e.target.value);
                 currentTimeRef.current = value;
                 setCurrentTime(value);
+                const now = performance.now();
                 if (useNativeSurface) {
-                  nativePlayer.seek(value);
+                  if (now - lastSeekCallRef.current >= 180) {
+                    lastSeekCallRef.current = now;
+                    nativePlayer.seek(value);
+                  }
                 } else if (videoRef.current) {
                   videoRef.current.currentTime = value;
                 }
+              }}
+              onPointerUp={() => {
+                if (useNativeSurface) {
+                  nativePlayer.seek(currentTimeRef.current);
+                }
+                isSeekingRef.current = false;
+                scheduleHide();
+              }}
+              onPointerCancel={() => {
+                isSeekingRef.current = false;
+                scheduleHide();
               }}
               className="flex-1 accent-emerald-500 h-1.5 cursor-pointer"
               aria-label="Seek bar"
@@ -974,10 +1019,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
           nativeActive={useNativeSurface}
           nativeMeta={nativeMeta}
           initialModal={moreInitialModal}
-          onClose={() => {
-            setShowMore(false);
-            setMoreInitialModal(null);
-          }}
+          onClose={handleCloseMore}
         />
       )}
     </div>

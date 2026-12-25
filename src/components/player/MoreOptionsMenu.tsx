@@ -54,7 +54,7 @@ function srtToVtt(srt: string): string {
   return `WEBVTT\n\n${vttBody}`;
 }
 
-export default function MoreOptionsMenu({
+const MoreOptionsMenu = React.memo(function MoreOptionsMenu({
   video,
   onClose,
   nativeActive = false,
@@ -1100,7 +1100,7 @@ export default function MoreOptionsMenu({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
         onTouchStart={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
         onTouchEnd={(e) => e.stopPropagation()}
@@ -1179,7 +1179,9 @@ export default function MoreOptionsMenu({
       {activeModal === 'more' && <MoreModal />}
     </>
   );
-}
+});
+
+export default MoreOptionsMenu;
 
 function ModalShell({
   title,
@@ -1191,7 +1193,12 @@ function ModalShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      onTouchEnd={(e) => e.stopPropagation()}
+    >
       <div className="bg-gray-900 border border-gray-700 text-white rounded-2xl p-5 w-full max-w-md shadow-2xl">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-base font-semibold">{title}</h3>
