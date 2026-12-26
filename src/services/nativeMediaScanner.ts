@@ -57,7 +57,14 @@ interface MediaScannerPlugin {
   }): Promise<NativePlayResult>;
   nativePause(): Promise<void>;
   nativeResume(): Promise<void>;
-  nativeSeek(opts: { time: number }): Promise<void>;
+  nativeSeek(opts: { time: number }): Promise<{
+    beforeMs?: number;
+    targetMs?: number;
+    afterMs?: number;
+    durationMs?: number;
+    seekable?: boolean;
+    error?: string;
+  }>;
   nativeSetSpeed(opts: { speed: number }): Promise<void>;
   nativeSetVolume(opts: { volume: number }): Promise<void>;
   nativeSetLooping(opts: { looping: boolean }): Promise<void>;

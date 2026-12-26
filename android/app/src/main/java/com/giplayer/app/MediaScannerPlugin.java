@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Log;
 import android.util.Size;
 import android.view.Gravity;
 import android.view.SurfaceView;
@@ -755,17 +756,29 @@ public class MediaScannerPlugin extends Plugin {
             return;
         }
         activity.runOnUiThread(() -> {
+            JSObject res = new JSObject();
             if (exoPlayer != null) {
-                long targetMs = Math.max(0L, Math.round(finalTimeSec * 1000.0));
+                long beforeMs = Math.max(0L, exoPlayer.getCurrentPosition());
                 long durMs = exoPlayer.getDuration();
+                boolean seekable = exoPlayer.isCurrentMediaItemSeekable();
+                long targetMs = Math.max(0L, Math.round(finalTimeSec * 1000.0));
                 if (durMs != C.TIME_UNSET && durMs > 0) {
                     targetMs = Math.min(targetMs, durMs);
                 }
+                Log.d("GIPlayerSeek", "seek before=" + beforeMs + " target=" + targetMs + " dur=" + durMs + " seekable=" + seekable + " state=" + exoPlayer.getPlaybackState());
                 lastSeekTargetMs = targetMs;
                 lastSeekTimestampMs = System.currentTimeMillis();
-                exoPlayer.seekTo(targetMs);
+                exoPlayer.seekTo(exoPlayer.getCurrentMediaItemIndex(), targetMs);
+                res.put("beforeMs", beforeMs);
+                res.put("targetMs", targetMs);
+                res.put("durationMs", durMs != C.TIME_UNSET ? durMs : 0);
+                res.put("seekable", seekable);
+                res.put("afterMs", Math.max(0L, exoPlayer.getCurrentPosition()));
+            } else {
+                res.put("seekable", false);
+                res.put("error", "no_player");
             }
-            call.resolve();
+            call.resolve(res);
         });
     }
 

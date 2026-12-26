@@ -422,7 +422,18 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       setCurrentTime(clamped);
       seekLockUntilRef.current = performance.now() + 900;
       if (useNativeSurface) {
-        nativePlayer.seek(clamped);
+        nativePlayer
+          .seek(clamped)
+          .then((res) => {
+            if (res && res.seekable === false) {
+              setGestureHud({ type: 'seek', value: 'Seek not supported for this video' });
+              window.setTimeout(() => setGestureHud(null), 1500);
+            }
+          })
+          .catch(() => {
+            setGestureHud({ type: 'seek', value: 'Seek failed' });
+            window.setTimeout(() => setGestureHud(null), 1200);
+          });
       } else if (videoRef.current) {
         videoRef.current.currentTime = clamped;
       }
@@ -686,6 +697,30 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
     touchStartRef.current = null;
   };
 
+  const handleTouchCancel = () => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    if (tempFast) {
+      if (useNativeSurface) {
+        nativePlayer.setSpeed(speed);
+      } else if (videoRef.current) {
+        videoRef.current.playbackRate = speed;
+      }
+      setTempFast(false);
+    }
+    if (
+      touchStartRef.current?.mode === 'seek' &&
+      typeof touchStartRef.current.seekTarget === 'number'
+    ) {
+      commitSeek(touchStartRef.current.seekTarget);
+    }
+    isSeekingRef.current = false;
+    setGestureHud(null);
+    touchStartRef.current = null;
+  };
+
   const onDoubleClick = (e: React.MouseEvent) => {
     if (locked) return;
     if (Date.now() - lastTouchTimeRef.current < 700) return;
@@ -706,6 +741,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
   return (
     <div
       ref={containerRef}
+      style={{ touchAction: 'none' }}
       className={`fixed inset-0 w-screen h-[100dvh] ${
         useNativeSurface ? 'bg-transparent' : 'bg-black'
       } text-white flex items-center justify-center select-none overflow-hidden`}
@@ -716,6 +752,7 @@ const AdvancedPlayer: React.FC<AdvancedPlayerProps> = ({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
       {/* Brightness dim overlay for native SurfaceView */}
       {useNativeSurface && brightness < 1 && (
